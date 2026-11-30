@@ -12,6 +12,7 @@ import { proposalClipId, reviewKey } from "@/features/analysis/local-results";
 import { useTrackingReview } from "@/features/analysis/use-tracking-review";
 import { useEventHistory } from "@/features/analysis/use-event-history";
 import { useEventForm } from "@/features/analysis/use-event-form";
+import { useAnnotationDraft } from "@/features/analysis/use-annotation-draft";
 import { TrackingOverlay } from "./tracking-overlay";
 import { TrackingReview, type TrackingSelection } from "./tracking-review";
 import { EventParticipants } from "./event-participants";
@@ -51,6 +52,7 @@ import { ClockCalibration } from "./clock-calibration";
 import { SessionSettings } from "./session-settings";
 import { ShotDetailPanel } from "./shot-detail-panel";
 import { EventEditor } from "./event-editor";
+import { VideoAdvancedTools } from "./video-advanced-tools";
 import { EventFeed } from "./event-feed";
 import { lineupSnapshot } from "@/features/players/lineup-snapshot";
 import { BrandLockup } from "@/components/brand/brand-lockup";
@@ -105,11 +107,15 @@ export function VideoWorkspace({
     [onlineDuration, setOnlineDuration] = useState(0),
     [onlineRates, setOnlineRates] = useState<number[]>([1]);
   const eventHistory = useEventHistory(w.save);
-  const [annotationId, setAnnotationId] = useState(""),
-    [annotationSnapshot, setAnnotationSnapshot] = useState<Row | null>(null),
-    [annotationStart, setAnnotationStart] = useState(0),
-    [annotationEnd, setAnnotationEnd] = useState(0),
-    [goalPoint, setGoalPoint] = useState<{ x: number; y: number } | null>(null);
+  const draft = useAnnotationDraft();
+  const {
+    annotate, setAnnotate, annotation, setAnnotation, annotationId,
+    setAnnotationId, setAnnotationSnapshot, setAnnotationStart,
+    setAnnotationEnd,
+  } = draft;
+  const [goalPoint, setGoalPoint] = useState<{ x: number; y: number } | null>(
+    null,
+  );
   const form = useEventForm();
   const {
     templateId, team, setTeam, actor, setActor, keeper, setKeeper,
@@ -131,8 +137,6 @@ export function VideoWorkspace({
     [segEnd, setSegEnd] = useState(0);
   const [starting, setStarting] = useState(true),
     [position, setPosition] = useState("CB"),
-    [annotation, setAnnotation] = useState<Drawing[]>([]),
-    [annotate, setAnnotate] = useState(false),
     [filter, setFilter] = useState("all"),
     [participantFilter, setParticipantFilter] = useState("");
   const match = w.list("matches").find((r) => r.id === matchId),
@@ -965,196 +969,23 @@ export function VideoWorkspace({
                   else if (player.current) player.current.playbackRate = rate;
                 }}
               />
-              <details
-                className="video-advanced-tools"
-                open={annotate || undefined}
-              >
-                <summary>
-                  {w.t(
-                    "الرسم والمقاطع ومشاركة المصدر",
-                    "Drawing, clips & source sharing",
-                  )}
-                </summary>
-                <div className="toolbar">
-                  {video?.r2_object_key && (
-                    <button
-                      onClick={() =>
-                        void a.run(async () => {
-                          const response = await fetch("/api/r2/sign-read", {
-                            method: "POST",
-                            headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({ video_id: video.id }),
-                          });
-                          const data = await response.json();
-                          if (!response.ok) throw new Error(data.error);
-                          setUrl(data.url);
-                        })
-                      }
-                    >
-                      {w.t("تشغيل المصدر المشترك", "Play shared source")}
-                    </button>
-                  )}
-                  <button
-                    disabled={!sourceFile || !video || !w.online}
-                    onClick={() =>
-                      void a.run(async () => {
-                        if (!video || !sourceFile)
-                          throw new Error("Relink source");
-                        await w.flush();
-                        const response = await fetch("/api/r2/sign-upload", {
-                          method: "POST",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({ video_id: video.id }),
-                        });
-                        const signed = await response.json();
-                        if (!response.ok) throw new Error(signed.error);
-                        const uploaded = await fetch(signed.url, {
-                          method: "PUT",
-                          headers: {
-                            "Content-Type": sourceFile.type || "video/mp4",
-                          },
-                          body: sourceFile,
-                        });
-                        if (!uploaded.ok) throw new Error("Upload failed");
-                        const completed = await fetch("/api/r2/complete", {
-                          method: "POST",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({ video_id: video.id }),
-                        });
-                        if (!completed.ok)
-                          throw new Error((await completed.json()).error);
-                        await w.reload();
-                      })
-                    }
-                  >
-                    {w.t("مشاركة الفيديو عبر R2", "Share video through R2")}
-                  </button>
-                  <b>
-                    {formatTime(time)} / {formatTime(duration)}
-                  </b>
-                  <span>
-                    {clock
-                      ? `${w.t("الشوط", "Period")} ${clock.period} · ${formatTime(clock.clockMs)}`
-                      : w.t(
-                          "ساعة المباراة غير معايرة",
-                          "Match clock not calibrated",
-                        )}
-                  </span>
-                  <button
-                    disabled={
-                      isOnlineSource ||
-                      !available ||
-                      !canWrite(w.role, "video_annotations") ||
-                      a.busy
-                    }
-                    onClick={() => {
-                      pause();
-                      setAnnotate(!annotate);
-                      setAnnotationSnapshot(null);
-                      setAnnotationId("");
-                      setAnnotationStart(time / 1000);
-                      setAnnotationEnd(Math.min(duration, time + 5000) / 1000);
-                    }}
-                  >
-                    {w.t("رسم على الفيديو", "Telestration")}
-                  </button>
-                  {annotate && (
-                    <>
-                      <label>
-                        {w.t("يظهر من / ثانية", "Visible from / sec")}
-                        <input
-                          type="number"
-                          min="0"
-                          step=".1"
-                          value={annotationStart}
-                          onChange={(e) =>
-                            setAnnotationStart(Number(e.target.value))
-                          }
-                        />
-                      </label>
-                      <label>
-                        {w.t("يظهر حتى / ثانية", "Visible until / sec")}
-                        <input
-                          type="number"
-                          min="0"
-                          step=".1"
-                          max={duration / 1000}
-                          value={annotationEnd}
-                          onChange={(e) =>
-                            setAnnotationEnd(Number(e.target.value))
-                          }
-                        />
-                      </label>
-                      <button
-                        disabled={
-                          a.busy ||
-                          !available ||
-                          !canWrite(w.role, "video_annotations") ||
-                          !Number.isFinite(annotationStart) ||
-                          !Number.isFinite(annotationEnd) ||
-                          annotationStart < 0 ||
-                          annotationEnd <= annotationStart ||
-                          annotationEnd * 1000 > duration
-                        }
-                        onClick={() =>
-                          void a.run(async () => {
-                            if (!video || !sid)
-                              throw new Error("Attach source");
-                            await w.save("video_annotations", {
-                              ...annotationSnapshot,
-                              id: annotationId || undefined,
-                              video_id: video.id,
-                              analysis_session_id: sid,
-                              start_ms: Math.round(annotationStart * 1000),
-                              end_ms: Math.round(annotationEnd * 1000),
-                              pause_on_entry: annotationSnapshot
-                                ? Boolean(annotationSnapshot.pause_on_entry)
-                                : true,
-                              objects: annotation,
-                            });
-                            setAnnotate(false);
-                            setAnnotationId("");
-                            setAnnotation([]);
-                          })
-                        }
-                      >
-                        {w.t("حفظ الرسم", "Save drawing")}
-                      </button>
-                    </>
-                  )}
-                </div>
-                <div className="toolbar">
-                  <button onClick={() => void a.run(() => eventHistory.step("undo"))}>
-                    {w.t("تراجع", "Undo")}
-                  </button>
-                  <button onClick={() => void a.run(() => eventHistory.step("redo"))}>
-                    {w.t("إعادة", "Redo")}
-                  </button>
-                  <button onClick={() => void a.run(() => clip())}>
-                    {w.t("إنشاء مقطع", "Create clip")}
-                  </button>
-                  <label>
-                    {w.t("قبل / ثانية", "Pre / seconds")}
-                    <input
-                      type="number"
-                      min="0"
-                      max="60"
-                      value={pre}
-                      onChange={(e) => setPre(Number(e.target.value))}
-                    />
-                  </label>
-                  <label>
-                    {w.t("بعد / ثانية", "Post / seconds")}
-                    <input
-                      type="number"
-                      min="1"
-                      max="60"
-                      value={post}
-                      onChange={(e) => setPost(Number(e.target.value))}
-                    />
-                  </label>
-                </div>
-              </details>
+              <VideoAdvancedTools
+                draft={draft}
+                form={form}
+                video={video}
+                sourceFile={sourceFile}
+                sid={sid}
+                time={time}
+                duration={duration}
+                clock={clock}
+                isOnlineSource={isOnlineSource}
+                available={available}
+                pause={pause}
+                setUrl={setUrl}
+                action={a}
+                eventHistory={eventHistory}
+                clip={() => clip()}
+              />
               <AnalysisTimeline
                 events={filtered}
                 shots={shots}
