@@ -1,9 +1,8 @@
 "use client";
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useWorkspace } from "./provider";
 import { Panel, Notice, SelectRow, useAction, rowLabel } from "./controls";
-import { DrawingEditor } from "./drawing";
 import { AnnotationLibrary } from "./annotation-library";
 import { ReviewQueue } from "./review-queue";
 import { LocalAnalysisReview } from "./local-analysis-review";
@@ -13,7 +12,7 @@ import { useTrackingReview } from "@/features/analysis/use-tracking-review";
 import { useEventHistory } from "@/features/analysis/use-event-history";
 import { useEventForm } from "@/features/analysis/use-event-form";
 import { useAnnotationDraft } from "@/features/analysis/use-annotation-draft";
-import { TrackingOverlay } from "./tracking-overlay";
+import { usePlayback } from "@/features/video/use-playback";
 import { TrackingReview, type TrackingSelection } from "./tracking-review";
 import { EventParticipants } from "./event-participants";
 import { parseEventCourtPosition } from "@/features/analysis/contracts";
@@ -31,16 +30,13 @@ import {
 import { isReferenceMatch } from "@/features/matches/reference-match";
 import { MatchHub } from "./match-hub";
 import { MatchContext } from "./match-context";
-import { ReferenceBroadcast } from "./reference-match";
 import { VideoTransport } from "./video-transport";
 import { VideoSourceSettings } from "./video-source-settings";
 import { AnalysisTimeline } from "./analysis-timeline";
 import { QuickTagDock } from "./quick-tag-dock";
 import { SessionAnalysisRail } from "./session-analysis-rail";
 import { EvidenceDrawer } from "./evidence-drawer";
-import { YouTubePlayerView } from "./youtube-player";
 import { attachYouTubeSource } from "@/features/video/source";
-import type { OnlineController } from "@/lib/video/youtube";
 import { analysisLabel } from "@/features/analysis/labels";
 import * as Tabs from "@radix-ui/react-tabs";
 import { AnalysisSplit } from "./analysis-split";
@@ -53,9 +49,9 @@ import { SessionSettings } from "./session-settings";
 import { ShotDetailPanel } from "./shot-detail-panel";
 import { EventEditor } from "./event-editor";
 import { VideoAdvancedTools } from "./video-advanced-tools";
+import { VideoSurface } from "./video-surface";
 import { EventFeed } from "./event-feed";
 import { lineupSnapshot } from "@/features/players/lineup-snapshot";
-import { BrandLockup } from "@/components/brand/brand-lockup";
 import {
   historicalIntelligence,
   evidenceSource,
@@ -76,7 +72,6 @@ export function VideoWorkspace({
     [sessionId, setSession] = useState(initialSession),
     [videoId, setVideo] = useState(""),
     [url, setUrl] = useState(""),
-    [time, setTime] = useState(initialTimeMs),
     [tab, setTab] = useState("analytics");
   const [sourceFile, setSourceFile] = useState<File | null>(null);
   const [showTracking, setShowTracking] = useState(false);
@@ -91,27 +86,19 @@ export function VideoWorkspace({
       ),
     );
   }, []);
-  const [playing, setPlaying] = useState(false),
-    [editorOpen, setEditorOpen] = useState(false),
+  const [editorOpen, setEditorOpen] = useState(false),
     [focusTeam, setFocusTeam] = useState(""),
     [selectedId, setSelectedId] = useState(""),
     [evidence, setEvidence] = useState<{ title: string; events: Row[] } | null>(
       null,
-    ),
-    [playbackError, setPlaybackError] = useState("");
-  const player = useRef<HTMLVideoElement>(null),
-    source = useRef("");
-  const onlinePlayer = useRef<OnlineController | null>(null),
+    );
+  const source = useRef(""),
     surface = useRef<HTMLDivElement>(null);
-  const [onlineReady, setOnlineReady] = useState(false),
-    [onlineDuration, setOnlineDuration] = useState(0),
-    [onlineRates, setOnlineRates] = useState<number[]>([1]);
   const eventHistory = useEventHistory(w.save);
   const draft = useAnnotationDraft();
   const {
-    annotate, setAnnotate, annotation, setAnnotation, annotationId,
-    setAnnotationId, setAnnotationSnapshot, setAnnotationStart,
-    setAnnotationEnd,
+    setAnnotate, setAnnotation, setAnnotationId, setAnnotationSnapshot,
+    setAnnotationStart, setAnnotationEnd,
   } = draft;
   const [goalPoint, setGoalPoint] = useState<{ x: number; y: number } | null>(
     null,
@@ -171,12 +158,19 @@ export function VideoWorkspace({
     setTrackingSelection({ scope: trackingScope, frame, track });
     setTab("automatic");
   }
-  const isOnlineSource = video?.storage_mode === "youtube";
-  const duration =
-    n(video?.duration_ms) || (isOnlineSource ? onlineDuration : 0);
-  const available = isOnlineSource
-    ? Boolean(onlineReady && w.online && duration > 0 && !playbackError)
-    : Boolean(url && !playbackError);
+  const playback = usePlayback({
+    video,
+    url,
+    online: w.online,
+    initialTimeMs,
+    t: w.t,
+  });
+  const {
+    time, setTime, playing, setPlaying, playbackError, setPlaybackError,
+    player, onlinePlayer, setOnlineReady, setOnlineDuration, onlineRates,
+    isOnlineSource, duration,
+    available, seek, pause, togglePlayback, captureTime,
+  } = playback;
   const events = w
       .list("events")
       .filter((r) => r.analysis_session_id === sid)
@@ -290,36 +284,6 @@ export function VideoWorkspace({
     setAnnotationId("");
     setAnnotation([]);
     eventHistory.reset();
-  }
-  function seek(ms: number) {
-    const target = Math.max(0, Math.min(duration || ms, ms));
-    setTime(target);
-    if (isOnlineSource) onlinePlayer.current?.seek(target);
-    else if (player.current) player.current.currentTime = target / 1000;
-  }
-  function pause() {
-    if (isOnlineSource) onlinePlayer.current?.pause();
-    else player.current?.pause();
-  }
-  async function togglePlayback() {
-    if (!available) return;
-    if (isOnlineSource) {
-      if (playing) onlinePlayer.current?.pause();
-      else onlinePlayer.current?.play();
-    } else if (player.current?.paused) await player.current.play();
-    else player.current?.pause();
-  }
-  function captureTime() {
-    if (!available)
-      throw new Error(
-        w.t("شغّل مصدر الفيديو أولًا", "Load the video source first"),
-      );
-    const ms = isOnlineSource
-      ? onlinePlayer.current?.time()
-      : (player.current?.currentTime ?? NaN) * 1000;
-    if (ms == null || !Number.isFinite(ms) || ms < 0 || ms > duration)
-      throw new Error("Video time is unavailable or outside the source");
-    return Math.round(ms);
   }
   async function attachOnline(url: string) {
     if (!match || !w.online) throw new Error("Select a match while online");
@@ -668,7 +632,7 @@ export function VideoWorkspace({
       }
     for (const id of pausedLayers.current)
       if (!active.some((r) => r.id === id)) pausedLayers.current.delete(id);
-  }, [time, sid, w.rows, w.org, video?.id]);
+  }, [time, sid, w.rows, w.org, video?.id, player]);
   async function startPossession() {
     if (open) throw new Error("Close current possession");
     const timestamp = captureTime();
@@ -794,143 +758,22 @@ export function VideoWorkspace({
               className="video-player-panel"
               title={w.t("الفيديو والتحليل", "Video analysis")}
             >
-              <div className="video-matte">
-                <div
-                  ref={surface}
-                  className="video-surface"
-                  style={
-                    {
-                      "--video-aspect":
-                        video?.width && video?.height
-                          ? n(video.width) / n(video.height)
-                          : 16 / 9,
-                      aspectRatio:
-                        video?.width && video?.height
-                          ? `${video.width}/${video.height}`
-                          : "16/9",
-                    } as CSSProperties
-                  }
-                >
-                  {isOnlineSource ? (
-                    <YouTubePlayerView
-                      key={`${sid}:${video.id}`}
-                      videoId={s(video.youtube_video_id)}
-                      onController={(controller) => {
-                        onlinePlayer.current = controller;
-                        setOnlineReady(Boolean(controller));
-                      }}
-                      onTime={(ms, active) => {
-                        setTime(ms);
-                        setPlaying(active);
-                      }}
-                      onMetadata={(ms, rates) => {
-                        setOnlineRates(rates.length ? rates : [1]);
-                        if (
-                          video.duration_ms != null &&
-                          Math.abs(n(video.duration_ms) - ms) > 1000
-                        ) {
-                          setPlaybackError(
-                            w.t(
-                              "مدة المصدر تغيرت؛ راجع النسخة قبل تسجيل أحداث جديدة.",
-                              "Source duration changed; review this version before recording new events.",
-                            ),
-                          );
-                          return;
-                        }
-                        setPlaybackError("");
-                        setOnlineDuration(ms);
-                        setSegEnd(ms / 1000);
-                        if (
-                          video.duration_ms == null &&
-                          canWrite(w.role, "videos")
-                        )
-                          void a.run(() =>
-                            w.save("videos", {
-                              ...video,
-                              duration_ms: ms,
-                              status: "ready",
-                            }),
-                          );
-                      }}
-                      onPlaybackError={setPlaybackError}
-                    />
-                  ) : url ? (
-                    <video
-                      ref={player}
-                      src={url}
-                      playsInline
-                      onPlay={() => setPlaying(true)}
-                      onPause={() => setPlaying(false)}
-                      onLoadedMetadata={() => {
-                        setPlaybackError("");
-                        if (time > 0) seek(time);
-                      }}
-                      onError={() =>
-                        setPlaybackError(
-                          w.t(
-                            "تعذر تشغيل الفيديو. تحقق من الملف والترميز أو أعد ربط المصدر.",
-                            "Cannot play video. Check the file/codec or relink the source.",
-                          ),
-                        )
-                      }
-                      onTimeUpdate={(e) =>
-                        setTime(Math.round(e.currentTarget.currentTime * 1000))
-                      }
-                    />
-                  ) : isReferenceMatch(match) ? (
-                    <ReferenceBroadcast />
-                  ) : (
-                    <div className="video-empty">
-                      <BrandLockup />
-                      <p>
-                        {w.t(
-                          "الفيديو يبقى على جهازك. اختر المصدر أو أعد ربطه.",
-                          "Video stays on your device. Select or relink the source.",
-                        )}
-                      </p>
-                      <button
-                        onClick={(event) => {
-                          const settings = event.currentTarget
-                            .closest(".panel")
-                            ?.querySelector<HTMLDetailsElement>(
-                              ".video-settings",
-                            );
-                          if (settings) {
-                            settings.open = true;
-                            settings.querySelector("summary")?.focus();
-                          }
-                        }}
-                      >
-                        {w.t("اختيار مصدر الفيديو", "Choose video source")}
-                      </button>
-                    </div>
-                  )}
-                  {!isOnlineSource && available && !annotate && showTracking && tracking.draft && (
-                    <TrackingOverlay key={`${trackingScope}:${url}`}
-                      report={tracking.draft.report} corrections={tracking.draft.corrections}
-                      videoRef={player} timeMs={time} onSelect={selectTrack} />
-                  )}
-                  {!isOnlineSource &&
-                    annotations
-                      .filter((layer) => !annotate || layer.id !== annotationId)
-                      .map((layer) => (
-                        <DrawingEditor
-                          key={layer.id}
-                          objects={layer.objects as unknown as Drawing[]}
-                          onChange={() => {}}
-                          overlay
-                          editable={false}
-                        />
-                      ))}
-                  {!isOnlineSource && annotate && (
-                    <DrawingEditor
-                      objects={annotation}
-                      onChange={setAnnotation}
-                      overlay
-                    />
-                  )}
-                </div>
-              </div>
+              <VideoSurface
+                playback={playback}
+                draft={draft}
+                video={video}
+                url={url}
+                sid={sid}
+                match={match}
+                surface={surface}
+                setSegEnd={setSegEnd}
+                annotations={annotations}
+                showTracking={showTracking}
+                tracking={tracking}
+                trackingScope={trackingScope}
+                selectTrack={selectTrack}
+                action={a}
+              />
               <VideoTransport
                 settings={
                   <VideoSourceSettings
