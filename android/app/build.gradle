@@ -1,5 +1,5 @@
 plugins {
-    id 'com.android.application' version '8.9.3'
+    id 'com.android.application' version '8.10.1'
 }
 
 def brandIcons = tasks.register('copyBrandIcon', Copy) {
@@ -10,7 +10,7 @@ def brandIcons = tasks.register('copyBrandIcon', Copy) {
 
 android {
     namespace 'online.wadj.hbi'
-    compileSdk 35
+    compileSdk 36
 
     defaultConfig {
         applicationId 'online.wadj.hbi'
