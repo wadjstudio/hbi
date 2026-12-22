@@ -1,0 +1,32 @@
+plugins {
+    id 'com.android.application' version '8.9.3'
+}
+
+def brandIcons = tasks.register('copyBrandIcon', Copy) {
+    from '../../public/brand/icon-192.png'
+    into layout.buildDirectory.dir('generated/brand/drawable')
+    rename { 'sesen_icon.png' }
+}
+
+android {
+    namespace 'online.wadj.hbi'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'online.wadj.hbi'
+        minSdk 23
+        targetSdk 35
+        versionCode 1
+        versionName '1.0.0'
+    }
+
+    sourceSets {
+        main.res.srcDir layout.buildDirectory.dir('generated/brand')
+    }
+}
+
+tasks.named('preBuild').configure { dependsOn brandIcons }
+
+dependencies {
+    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.7.4'
+}
