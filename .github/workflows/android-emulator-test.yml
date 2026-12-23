@@ -132,8 +132,12 @@ jobs:
           grep -iE "online\.wadj\.hbi|LauncherActivity|TwaLauncher|TwaProvider|WebViewFallback|CustomTab|AndroidRuntime|FATAL|Exception|System\.err|chromium|WebView|browserhelper" emulator-evidence/03-logcat-full.txt > emulator-evidence/03-logcat-scoped.txt || true
           adb shell pm enable com.android.chrome || true
 
-          echo "--- TEST 4: Direct WebViewFallbackActivity check (already tested via TwaLauncher above) ---"
-          echo "Done."
+          echo "--- VERIFY NO CRASHES ---"
+          if grep -q "Process: online.wadj.hbi" emulator-evidence/01-logcat-full.txt emulator-evidence/02-logcat-full.txt emulator-evidence/03-logcat-full.txt; then
+            echo "FAIL: FATAL CRASH detected in online.wadj.hbi!"
+            exit 1
+          fi
+          echo "PASS: Zero fatal crashes in online.wadj.hbi across all 3 emulator tests."
           EOF
           chmod +x "$RUNNER_TEMP/run-emu-tests.sh"
       - name: Run APK on Android 15 emulator
