@@ -3,7 +3,7 @@ name: Package SESEN Android
 on:
   workflow_dispatch:
   push:
-    branches: [codex/android-package, fix/android-fallback-1.0.1]
+    branches: [codex/android-package, fix/android-fallback-1.0.1, refactor/android-native-2.0.0]
     paths:
       - android/**
       - public/brand/icon-192.png
