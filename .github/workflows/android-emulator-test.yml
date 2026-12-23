@@ -1,0 +1,138 @@
+name: Test SESEN Android (Emulator)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [fix/android-fallback-1.0.1]
+    paths:
+      - android/**
+      - .github/workflows/android-emulator-test.yml
+
+permissions:
+  contents: read
+
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Enable KVM permissions
+        shell: bash
+        run: |
+          if [[ -e /dev/kvm ]]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+            ls -la /dev/kvm
+          else
+            echo "WARNING: /dev/kvm not present"
+          fi
+      - name: Install Android SDK packages
+        shell: bash
+        run: |
+          sdk="${ANDROID_HOME:-${RUNNER_TEMP}/android-sdk}"
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          manager="$(find "$sdk/cmdline-tools" -path '*/bin/sdkmanager' -type f -print -quit 2>/dev/null || true)"
+          if [[ -z "$manager" ]]; then
+            curl --fail --silent --show-error --location --retry 3 \
+              https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip \
+              --output "$RUNNER_TEMP/android-cli.zip"
+            unzip -q "$RUNNER_TEMP/android-cli.zip" -d "$RUNNER_TEMP/android-cli"
+            manager="$RUNNER_TEMP/android-cli/cmdline-tools/bin/sdkmanager"
+          fi
+          printf 'y\n%.0s' {1..24} | "$manager" --sdk_root="$sdk" --licenses >/dev/null
+          "$manager" --sdk_root="$sdk" "platforms;android-36" "build-tools;35.0.0" "platform-tools"
+      - name: Build release APK with ephemeral test signature
+        shell: bash
+        run: |
+          gradle --project-dir android --no-daemon :app:assembleRelease
+          build_tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$build_tools/zipalign" -p -f 4 \
+            android/app/build/outputs/apk/release/app-release-unsigned.apk \
+            "$RUNNER_TEMP/SESEN-aligned.apk"
+          pass="$(openssl rand -hex 16)"
+          keytool -genkeypair -storetype PKCS12 \
+            -keystore "$RUNNER_TEMP/test-only.p12" -alias testonly \
+            -keyalg RSA -keysize 2048 -validity 2 \
+            -dname "CN=SESEN CI Emulator Test Only" \
+            -storepass "$pass" -keypass "$pass"
+          java -jar "$build_tools/lib/apksigner.jar" sign \
+            --ks "$RUNNER_TEMP/test-only.p12" --ks-key-alias testonly \
+            --ks-pass "pass:$pass" \
+            --out "$RUNNER_TEMP/SESEN-test.apk" \
+            "$RUNNER_TEMP/SESEN-aligned.apk"
+          java -jar "$build_tools/lib/apksigner.jar" verify --verbose "$RUNNER_TEMP/SESEN-test.apk"
+      - name: Run APK on Android 15 emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          ram-size: 3072M
+          disk-size: 4096M
+          disable-animations: true
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: |
+            set -euo pipefail
+            mkdir -p emulator-evidence
+
+            {
+              echo "=== DEVICE ==="
+              echo "release=$(adb shell getprop ro.build.version.release | tr -d '\r')"
+              echo "sdk=$(adb shell getprop ro.build.version.sdk | tr -d '\r')"
+              echo "model=$(adb shell getprop ro.product.model | tr -d '\r')"
+              echo "=== CHROME ==="
+              adb shell dumpsys package com.android.chrome | grep -E "versionName|versionCode|enabled=" | head -n 6 || true
+              echo "=== WEBVIEW ==="
+              adb shell dumpsys webviewupdate | head -n 20 || true
+              echo "=== CUSTOM TABS PROVIDERS ==="
+              adb shell cmd package query-services --brief -a android.support.customtabs.action.CustomTabsService || true
+            } > emulator-evidence/00-env.txt
+
+            adb install -r "$RUNNER_TEMP/SESEN-test.apk" | tee emulator-evidence/00-install.txt
+            adb shell dumpsys package online.wadj.hbi | grep -E "versionCode|versionName|minSdk|targetSdk|pkgFlags" > emulator-evidence/00-package.txt || true
+            adb shell pm get-app-links online.wadj.hbi > emulator-evidence/00-applinks.txt 2>&1 || true
+
+            echo "--- TEST 1: LauncherActivity with Chrome ---"
+            adb logcat -c
+            adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p online.wadj.hbi | tee emulator-evidence/01-am-start.txt || true
+            sleep 12
+            adb exec-out screencap -p > emulator-evidence/01-launch-with-chrome.png
+            adb shell dumpsys activity activities | grep -E "ResumedActivity|topResumed" > emulator-evidence/01-resumed-activity.txt || true
+            adb logcat -d -v time > emulator-evidence/01-logcat-full.txt
+            grep -E "online\.wadj\.hbi|LauncherActivity|TwaLauncher|WebViewFallback|CustomTabs|AndroidRuntime|FATAL|chromium" emulator-evidence/01-logcat-full.txt > emulator-evidence/01-logcat-scoped.txt || true
+
+            echo "--- TEST 2: VIEW Deep Link ---"
+            adb shell am force-stop online.wadj.hbi
+            adb shell am start -W -a android.intent.action.VIEW -d "https://hbi.wadj.online/mobile-bench" online.wadj.hbi | tee emulator-evidence/02-am-start.txt || true
+            sleep 8
+            adb exec-out screencap -p > emulator-evidence/02-deeplink.png
+            adb shell dumpsys activity activities | grep -E "ResumedActivity|topResumed" > emulator-evidence/02-resumed-activity.txt || true
+
+            echo "--- TEST 3: WebViewFallbackActivity (Chrome disabled) ---"
+            adb logcat -c
+            adb shell am force-stop online.wadj.hbi
+            adb shell am force-stop com.android.chrome || true
+            adb shell pm disable-user --user 0 com.android.chrome > emulator-evidence/03-disable-chrome.txt 2>&1 || true
+            adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p online.wadj.hbi | tee emulator-evidence/03-am-start.txt || true
+            sleep 15
+            adb exec-out screencap -p > emulator-evidence/03-webview-fallback.png
+            adb shell dumpsys activity activities | grep -E "ResumedActivity|topResumed" > emulator-evidence/03-resumed-activity.txt || true
+            adb logcat -d -v time > emulator-evidence/03-logcat-full.txt
+            grep -E "online\.wadj\.hbi|LauncherActivity|TwaLauncher|WebViewFallback|CustomTabs|AndroidRuntime|FATAL|chromium|WebView" emulator-evidence/03-logcat-full.txt > emulator-evidence/03-logcat-scoped.txt || true
+            adb shell pm enable com.android.chrome || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sesen-emulator-evidence
+          path: emulator-evidence
+          if-no-files-found: warn
+          retention-days: 7
