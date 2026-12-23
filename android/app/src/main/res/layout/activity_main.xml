@@ -129,7 +129,7 @@
         </LinearLayout>
     </ScrollView>
 
-    <!-- Branded Splash Overlay -->
+    <!-- Branded Animated Splash Overlay -->
     <LinearLayout
         android:id="@+id/splashOverlay"
         android:layout_width="match_parent"
@@ -141,31 +141,80 @@
         android:orientation="vertical"
         android:padding="32dp">
 
+        <FrameLayout
+            android:id="@+id/splashStage"
+            android:layout_width="176dp"
+            android:layout_height="176dp"
+            android:clipChildren="false">
+
+            <View
+                android:id="@+id/splashGlow"
+                android:layout_width="172dp"
+                android:layout_height="172dp"
+                android:layout_gravity="center"
+                android:background="@drawable/splash_glow" />
+
+            <View
+                android:id="@+id/splashRingCyan"
+                android:layout_width="160dp"
+                android:layout_height="160dp"
+                android:layout_gravity="center"
+                android:background="@drawable/splash_ring_cyan" />
+
+            <View
+                android:id="@+id/splashRingGold"
+                android:layout_width="136dp"
+                android:layout_height="136dp"
+                android:layout_gravity="center"
+                android:background="@drawable/splash_ring_gold" />
+
+            <ImageView
+                android:id="@+id/splashEmblem"
+                android:layout_width="86dp"
+                android:layout_height="86dp"
+                android:layout_gravity="center"
+                android:contentDescription="@string/app_name"
+                android:src="@drawable/sesen_emblem" />
+        </FrameLayout>
+
         <ImageView
-            android:layout_width="260dp"
+            android:id="@+id/splashLockup"
+            android:layout_width="220dp"
             android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
             android:adjustViewBounds="true"
             android:contentDescription="@string/app_name"
             android:src="@drawable/sesen_lockup" />
 
         <TextView
+            android:id="@+id/splashTagline"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:letterSpacing="0.22"
+            android:layout_marginTop="10dp"
+            android:letterSpacing="0.24"
             android:text="@string/app_tagline"
             android:textColor="@color/sesen_gold"
-            android:textSize="12sp"
+            android:textSize="11sp"
             android:textStyle="bold" />
 
-        <ProgressBar
-            android:layout_width="34dp"
-            android:layout_height="34dp"
-            android:layout_marginTop="36dp"
-            android:indeterminate="true"
-            android:indeterminateTint="@color/sesen_cyan" />
+        <FrameLayout
+            android:id="@+id/splashBarTrack"
+            android:layout_width="210dp"
+            android:layout_height="4dp"
+            android:layout_marginTop="34dp"
+            android:background="@drawable/splash_bar_track"
+            android:clipChildren="true"
+            android:clipToOutline="true">
+
+            <View
+                android:id="@+id/splashBarBeam"
+                android:layout_width="88dp"
+                android:layout_height="match_parent"
+                android:background="@drawable/splash_bar_beam" />
+        </FrameLayout>
 
         <TextView
+            android:id="@+id/splashStatus"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"

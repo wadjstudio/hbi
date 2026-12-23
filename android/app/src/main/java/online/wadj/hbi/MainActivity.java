@@ -1,5 +1,9 @@
 package online.wadj.hbi;
 
+import android.animation.Animator;
+import android.animation.AnimatorSet;
+import android.animation.ObjectAnimator;
+import android.animation.ValueAnimator;
 import android.annotation.SuppressLint;
 import android.app.DownloadManager;
 import android.content.ActivityNotFoundException;
@@ -16,8 +20,12 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.view.View;
 import android.view.WindowManager;
+import android.view.animation.AccelerateDecelerateInterpolator;
+import android.view.animation.DecelerateInterpolator;
+import android.view.animation.LinearInterpolator;
 import android.webkit.CookieManager;
 import android.webkit.DownloadListener;
 import android.webkit.RenderProcessGoneDetail;
@@ -50,6 +58,9 @@ import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 
+import java.util.ArrayList;
+import java.util.List;
+
 public class MainActivity extends AppCompatActivity {
     private static final String APP_ORIGIN = "https://hbi.wadj.online";
     private static final String APP_HOST = "hbi.wadj.online";
@@ -68,6 +79,7 @@ public class MainActivity extends AppCompatActivity {
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final Runnable hideSplashRunnable = this::hideSplash;
+    private final List<Animator> splashAnimators = new ArrayList<>();
     private ValueCallback<Uri[]> filePathCallback;
     private ActivityResultLauncher<Intent> fileChooserLauncher;
     private boolean mainFrameFailed = false;
@@ -154,6 +166,7 @@ public class MainActivity extends AppCompatActivity {
             webView.restoreState(savedInstanceState);
             hideSplash();
         } else {
+            startSplashAnimations();
             loadTarget(initialUrl);
         }
     }
@@ -243,17 +256,145 @@ public class MainActivity extends AppCompatActivity {
         mainHandler.postDelayed(hideSplashRunnable, SPLASH_TIMEOUT_MS);
     }
 
+    private void startSplashAnimations() {
+        stopSplashAnimations();
+        float scale = 1f;
+        try {
+            scale = Settings.Global.getFloat(
+                    getContentResolver(),
+                    Settings.Global.ANIMATOR_DURATION_SCALE,
+                    1f
+            );
+        } catch (RuntimeException ignored) {
+            scale = 1f;
+        }
+        if (scale == 0f) return;
+
+        View glow = findViewById(R.id.splashGlow);
+        View ringCyan = findViewById(R.id.splashRingCyan);
+        View ringGold = findViewById(R.id.splashRingGold);
+        View emblem = findViewById(R.id.splashEmblem);
+        View lockup = findViewById(R.id.splashLockup);
+        View tagline = findViewById(R.id.splashTagline);
+        View barTrack = findViewById(R.id.splashBarTrack);
+        View barBeam = findViewById(R.id.splashBarBeam);
+        View status = findViewById(R.id.splashStatus);
+
+        // Staggered entrance (crisp lift + fade)
+        View[] entranceViews = {emblem, lockup, tagline, status};
+        for (int i = 0; i < entranceViews.length; i++) {
+            View v = entranceViews[i];
+            if (v == null) continue;
+            v.setAlpha(0f);
+            v.setTranslationY(20f);
+            v.animate()
+                    .alpha(1f)
+                    .translationY(0f)
+                    .setDuration(420)
+                    .setStartDelay(i * 80L)
+                    .setInterpolator(new DecelerateInterpolator())
+                    .start();
+        }
+
+        // Outer cyan ring clockwise rotation
+        if (ringCyan != null) {
+            ObjectAnimator rotCyan = ObjectAnimator.ofFloat(ringCyan, View.ROTATION, 0f, 360f);
+            rotCyan.setDuration(3200);
+            rotCyan.setRepeatCount(ValueAnimator.INFINITE);
+            rotCyan.setInterpolator(new LinearInterpolator());
+            rotCyan.start();
+            splashAnimators.add(rotCyan);
+        }
+
+        // Inner gold ring counter-clockwise rotation
+        if (ringGold != null) {
+            ObjectAnimator rotGold = ObjectAnimator.ofFloat(ringGold, View.ROTATION, 360f, 0f);
+            rotGold.setDuration(4600);
+            rotGold.setRepeatCount(ValueAnimator.INFINITE);
+            rotGold.setInterpolator(new LinearInterpolator());
+            rotGold.start();
+            splashAnimators.add(rotGold);
+        }
+
+        // Ambient breathing glow behind lotus emblem
+        if (glow != null) {
+            ObjectAnimator sx = ObjectAnimator.ofFloat(glow, View.SCALE_X, 0.90f, 1.12f);
+            ObjectAnimator sy = ObjectAnimator.ofFloat(glow, View.SCALE_Y, 0.90f, 1.12f);
+            ObjectAnimator al = ObjectAnimator.ofFloat(glow, View.ALPHA, 0.65f, 1.0f);
+            for (ObjectAnimator anim : new ObjectAnimator[]{sx, sy, al}) {
+                anim.setDuration(1900);
+                anim.setRepeatCount(ValueAnimator.INFINITE);
+                anim.setRepeatMode(ValueAnimator.REVERSE);
+                anim.setInterpolator(new AccelerateDecelerateInterpolator());
+            }
+            AnimatorSet glowSet = new AnimatorSet();
+            glowSet.playTogether(sx, sy, al);
+            glowSet.start();
+            splashAnimators.add(glowSet);
+        }
+
+        // Subtle lotus float
+        if (emblem != null) {
+            ObjectAnimator bob = ObjectAnimator.ofFloat(emblem, View.TRANSLATION_Y, -4f, 4f);
+            bob.setDuration(2100);
+            bob.setRepeatCount(ValueAnimator.INFINITE);
+            bob.setRepeatMode(ValueAnimator.REVERSE);
+            bob.setInterpolator(new AccelerateDecelerateInterpolator());
+            bob.start();
+            splashAnimators.add(bob);
+        }
+
+        // Shimmer loading beam sweep
+        if (barTrack != null && barBeam != null) {
+            barTrack.post(() -> {
+                if (splashOverlay.getVisibility() != View.VISIBLE) return;
+                float distance = Math.max(220f, barTrack.getWidth() + barBeam.getWidth());
+                ObjectAnimator sweep = ObjectAnimator.ofFloat(
+                        barBeam,
+                        View.TRANSLATION_X,
+                        -barBeam.getWidth(),
+                        distance
+                );
+                sweep.setDuration(1250);
+                sweep.setRepeatCount(ValueAnimator.INFINITE);
+                sweep.setInterpolator(new AccelerateDecelerateInterpolator());
+                sweep.start();
+                splashAnimators.add(sweep);
+            });
+        }
+
+        // Soft pulsing loading status
+        if (status != null) {
+            ObjectAnimator pulse = ObjectAnimator.ofFloat(status, View.ALPHA, 0.55f, 1.0f);
+            pulse.setDuration(1200);
+            pulse.setRepeatCount(ValueAnimator.INFINITE);
+            pulse.setRepeatMode(ValueAnimator.REVERSE);
+            pulse.start();
+            splashAnimators.add(pulse);
+        }
+    }
+
+    private void stopSplashAnimations() {
+        for (Animator animator : splashAnimators) {
+            animator.cancel();
+        }
+        splashAnimators.clear();
+    }
+
     private void hideSplash() {
         mainHandler.removeCallbacks(hideSplashRunnable);
         if (splashOverlay.getVisibility() == View.VISIBLE) {
             splashOverlay.animate()
                     .alpha(0f)
-                    .setDuration(220)
+                    .setDuration(240)
                     .withEndAction(() -> {
+                        stopSplashAnimations();
                         splashOverlay.setVisibility(View.GONE);
                         splashOverlay.setAlpha(1f);
                     })
                     .start();
+        } else {
+            stopSplashAnimations();
         }
     }
 
@@ -466,6 +607,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         mainHandler.removeCallbacks(hideSplashRunnable);
+        stopSplashAnimations();
         if (filePathCallback != null) {
             filePathCallback.onReceiveValue(null);
             filePathCallback = null;

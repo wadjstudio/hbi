@@ -85,10 +85,12 @@ jobs:
           adb install -r "$RUNNER_TEMP/SESEN-test.apk" | tee emulator-evidence/00-install.txt
           adb shell dumpsys package online.wadj.hbi | grep -E "versionCode|versionName|minSdk|targetSdk" > emulator-evidence/00-package.txt || true
 
-          echo "--- TEST 1: Native MainActivity -> live /mobile-bench ---"
+          echo "--- TEST 1: Native MainActivity -> Splash Animation + /mobile-bench ---"
           adb logcat -c
           adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n online.wadj.hbi/.MainActivity | tee emulator-evidence/01-am-start.txt
-          sleep 14
+          sleep 0.6 || sleep 1
+          adb exec-out screencap -p > emulator-evidence/00-splash-animation.png
+          sleep 12
           adb exec-out screencap -p > emulator-evidence/01-live-mobile-bench.png
           adb shell dumpsys activity activities | grep -E "topResumedActivity|ResumedActivity" > emulator-evidence/01-resumed-activity.txt || true
           adb logcat -d -v time > emulator-evidence/01-logcat-full.txt
@@ -133,7 +135,7 @@ jobs:
           arch: x86_64
           ram-size: 3072M
           disk-size: 4096M
-          disable-animations: true
+          disable-animations: false
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           script: bash "$RUNNER_TEMP/run-emu-tests.sh"
       - uses: actions/upload-artifact@v4
