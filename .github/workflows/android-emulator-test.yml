@@ -86,42 +86,54 @@ jobs:
             adb shell dumpsys package com.android.chrome | grep -E "versionName|versionCode|enabled=" | head -n 6 || true
             echo "=== WEBVIEW ==="
             adb shell dumpsys webviewupdate | head -n 20 || true
-            echo "=== CUSTOM TABS PROVIDERS ==="
-            adb shell cmd package query-services --brief -a android.support.customtabs.action.CustomTabsService || true
+            echo "=== RESOLVE LAUNCHER ==="
+            adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER online.wadj.hbi || true
+            echo "=== NETWORK CHECK ==="
+            adb shell ping -c 2 -W 3 hbi.wadj.online || true
           } > emulator-evidence/00-env.txt
 
           adb install -r "$RUNNER_TEMP/SESEN-test.apk" | tee emulator-evidence/00-install.txt
           adb shell dumpsys package online.wadj.hbi | grep -E "versionCode|versionName|minSdk|targetSdk|pkgFlags" > emulator-evidence/00-package.txt || true
           adb shell pm get-app-links online.wadj.hbi > emulator-evidence/00-applinks.txt 2>&1 || true
 
-          echo "--- TEST 1: LauncherActivity with Chrome ---"
+          echo "=== RESOLVE LAUNCHER AFTER INSTALL ===" > emulator-evidence/00-resolve.txt
+          adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER online.wadj.hbi >> emulator-evidence/00-resolve.txt 2>&1 || true
+          adb shell cmd package resolve-activity --brief -a android.intent.action.VIEW -d "https://hbi.wadj.online/mobile-bench" online.wadj.hbi >> emulator-evidence/00-resolve.txt 2>&1 || true
+
+          echo "--- TEST 1: Explicit LauncherActivity with Chrome ---"
           adb logcat -c
-          adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p online.wadj.hbi | tee emulator-evidence/01-am-start.txt || true
+          adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n online.wadj.hbi/com.google.androidbrowserhelper.trusted.LauncherActivity | tee emulator-evidence/01-am-start.txt || true
           sleep 12
           adb exec-out screencap -p > emulator-evidence/01-launch-with-chrome.png
-          adb shell dumpsys activity activities | grep -E "ResumedActivity|topResumed" > emulator-evidence/01-resumed-activity.txt || true
+          adb shell dumpsys activity activities | grep -E "ResumedActivity|topResumed|Task\{" | head -n 40 > emulator-evidence/01-resumed-activity.txt || true
           adb logcat -d -v time > emulator-evidence/01-logcat-full.txt
-          grep -E "online\.wadj\.hbi|LauncherActivity|TwaLauncher|WebViewFallback|CustomTabs|AndroidRuntime|FATAL|chromium" emulator-evidence/01-logcat-full.txt > emulator-evidence/01-logcat-scoped.txt || true
+          grep -iE "online\.wadj\.hbi|LauncherActivity|TwaLauncher|TwaProvider|WebViewFallback|CustomTab|AndroidRuntime|FATAL|Exception|System\.err|chromium|QualityEnforcer|asset_statements|browserhelper" emulator-evidence/01-logcat-full.txt > emulator-evidence/01-logcat-scoped.txt || true
 
           echo "--- TEST 2: VIEW Deep Link ---"
+          adb logcat -c
           adb shell am force-stop online.wadj.hbi
           adb shell am start -W -a android.intent.action.VIEW -d "https://hbi.wadj.online/mobile-bench" online.wadj.hbi | tee emulator-evidence/02-am-start.txt || true
-          sleep 8
+          sleep 10
           adb exec-out screencap -p > emulator-evidence/02-deeplink.png
-          adb shell dumpsys activity activities | grep -E "ResumedActivity|topResumed" > emulator-evidence/02-resumed-activity.txt || true
+          adb shell dumpsys activity activities | grep -E "ResumedActivity|topResumed|Task\{" | head -n 40 > emulator-evidence/02-resumed-activity.txt || true
+          adb logcat -d -v time > emulator-evidence/02-logcat-full.txt
+          grep -iE "online\.wadj\.hbi|LauncherActivity|TwaLauncher|TwaProvider|WebViewFallback|CustomTab|AndroidRuntime|FATAL|Exception|System\.err|chromium|QualityEnforcer|asset_statements|browserhelper" emulator-evidence/02-logcat-full.txt > emulator-evidence/02-logcat-scoped.txt || true
 
           echo "--- TEST 3: WebViewFallbackActivity (Chrome disabled) ---"
           adb logcat -c
           adb shell am force-stop online.wadj.hbi
           adb shell am force-stop com.android.chrome || true
           adb shell pm disable-user --user 0 com.android.chrome > emulator-evidence/03-disable-chrome.txt 2>&1 || true
-          adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p online.wadj.hbi | tee emulator-evidence/03-am-start.txt || true
+          adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n online.wadj.hbi/com.google.androidbrowserhelper.trusted.LauncherActivity | tee emulator-evidence/03-am-start.txt || true
           sleep 15
           adb exec-out screencap -p > emulator-evidence/03-webview-fallback.png
-          adb shell dumpsys activity activities | grep -E "ResumedActivity|topResumed" > emulator-evidence/03-resumed-activity.txt || true
+          adb shell dumpsys activity activities | grep -E "ResumedActivity|topResumed|Task\{" | head -n 40 > emulator-evidence/03-resumed-activity.txt || true
           adb logcat -d -v time > emulator-evidence/03-logcat-full.txt
-          grep -E "online\.wadj\.hbi|LauncherActivity|TwaLauncher|WebViewFallback|CustomTabs|AndroidRuntime|FATAL|chromium|WebView" emulator-evidence/03-logcat-full.txt > emulator-evidence/03-logcat-scoped.txt || true
+          grep -iE "online\.wadj\.hbi|LauncherActivity|TwaLauncher|TwaProvider|WebViewFallback|CustomTab|AndroidRuntime|FATAL|Exception|System\.err|chromium|WebView|browserhelper" emulator-evidence/03-logcat-full.txt > emulator-evidence/03-logcat-scoped.txt || true
           adb shell pm enable com.android.chrome || true
+
+          echo "--- TEST 4: Direct WebViewFallbackActivity check (already tested via TwaLauncher above) ---"
+          echo "Done."
           EOF
           chmod +x "$RUNNER_TEMP/run-emu-tests.sh"
       - name: Run APK on Android 15 emulator
