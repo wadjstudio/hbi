@@ -20,7 +20,11 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.os.VibratorManager;
 import android.provider.Settings;
+import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.WindowManager;
 import android.view.animation.AccelerateDecelerateInterpolator;
@@ -28,6 +32,7 @@ import android.view.animation.DecelerateInterpolator;
 import android.view.animation.LinearInterpolator;
 import android.webkit.CookieManager;
 import android.webkit.DownloadListener;
+import android.webkit.JavascriptInterface;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.SslErrorHandler;
 import android.webkit.URLUtil;
@@ -232,6 +237,63 @@ public class MainActivity extends AppCompatActivity {
         webView.setWebViewClient(new SesenWebViewClient());
         webView.setWebChromeClient(new SesenWebChromeClient());
         webView.setDownloadListener(new SesenDownloadListener());
+        webView.addJavascriptInterface(new HapticsBridge(), "SesenHaptics");
+    }
+
+    private final class HapticsBridge {
+        @JavascriptInterface
+        public void trigger(String kind) {
+            if (kind == null) return;
+            mainHandler.post(() -> {
+                String currentUrl = webView.getUrl();
+                if (!isTrustedAppUrl(currentUrl)) return;
+                switch (kind) {
+                    case "tap":
+                        webView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                        break;
+                    case "goal":
+                        vibratePattern(new long[]{0, 18, 30, 28});
+                        break;
+                    case "save":
+                        vibratePattern(new long[]{0, 16, 24, 16});
+                        break;
+                    case "warning":
+                        vibratePattern(new long[]{0, 35, 40, 35});
+                        break;
+                    case "undo":
+                        webView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                        break;
+                    case "error":
+                        vibratePattern(new long[]{0, 50, 35, 50});
+                        break;
+                    default:
+                        break;
+                }
+            });
+        }
+    }
+
+    private void vibratePattern(long[] timings) {
+        try {
+            Vibrator vibrator;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                VibratorManager vm = (VibratorManager) getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+                vibrator = vm != null ? vm.getDefaultVibrator() : null;
+            } else {
+                vibrator = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+            }
+            if (vibrator == null || !vibrator.hasVibrator()) {
+                webView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                return;
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vibrator.vibrate(VibrationEffect.createWaveform(timings, -1));
+            } else {
+                vibrator.vibrate(timings, -1);
+            }
+        } catch (RuntimeException ignored) {
+            webView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+        }
     }
 
     private void loadTarget(String url) {

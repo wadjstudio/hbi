@@ -12,5 +12,13 @@
     <string name="retry">إعادة المحاولة</string>
     <string name="open_in_browser">فتح في المتصفح</string>
     <string name="open_login">تسجيل الدخول</string>
+    <string name="shortcut_bench_short">الدكة</string>
+    <string name="shortcut_bench_long">دكة المباراة</string>
+    <string name="shortcut_matches_short">المباريات</string>
+    <string name="shortcut_matches_long">مباريات الفريق</string>
+    <string name="shortcut_training_short">التدريب</string>
+    <string name="shortcut_training_long">خطة التدريب</string>
+    <string name="shortcut_login_short">الدخول</string>
+    <string name="shortcut_login_long">تسجيل الدخول</string>
     <string name="asset_statements" translatable="false">[{\"relation\":[\"delegate_permission/common.handle_all_urls\"],\"target\":{\"namespace\":\"web\",\"site\":\"https://hbi.wadj.online\"}}]</string>
 </resources>
