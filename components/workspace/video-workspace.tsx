@@ -15,6 +15,7 @@ import { useTrackingReview } from "@/features/analysis/use-tracking-review";
 import { useEventHistory } from "@/features/analysis/use-event-history";
 import { TrackingOverlay } from "./tracking-overlay";
 import { TrackingReview, type TrackingSelection } from "./tracking-review";
+import { BrowserScanPanel } from "./browser-scan-panel";
 import { EventParticipants } from "./event-participants";
 import { Court } from "./charts";
 import { parseEventCourtPosition } from "@/features/analysis/contracts";
@@ -2244,6 +2245,30 @@ export function VideoWorkspace({
                   start_ms: candidate.video_start_ms, end_ms: end });
               }}
             />
+              <BrowserScanPanel
+                videoUrl={isOnlineSource ? "" : url}
+                durationMs={duration}
+                isAvailable={available && !isOnlineSource}
+                isCanClip={canWrite(w.role, "clips") && !a.busy && !isOnlineSource}
+                onSeek={(ms) => { pause(); seek(ms); }}
+                onClip={async (candidate) => {
+                  if (!canWrite(w.role, "clips") || !session || !match || session.video_id !== video.id)
+                    throw new Error("Clip scope or permission unavailable");
+                  const id = await proposalClipId(w.org, sid, video.id, candidate.id);
+                  const existing = w.list("clips").find((row) => row.id === id);
+                  if (existing) return existing;
+                  const end = Math.min(n(video.duration_ms), candidate.endMs);
+                  if (end <= candidate.startMs) throw new Error("Proposal falls outside video");
+                  return w.save("clips", {
+                    id,
+                    video_id: video.id,
+                    match_id: matchId,
+                    title: `${candidate.kind === "camera_cut_candidate" ? w.t("قطع / إعادة", "Cut / replay") : w.t("ذروة حركة", "Motion spike")} ${formatTime(candidate.startMs)}`,
+                    start_ms: candidate.startMs,
+                    end_ms: end,
+                  });
+                }}
+              />
               <TrackingReview key={trackingScope} scope={trackingScope} video={video}
                 draft={tracking.draft} loading={tracking.loading} error={tracking.error}
                 timeMs={time} selection={trackingSelection} isAvailable={available && !isOnlineSource}

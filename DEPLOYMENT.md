@@ -188,3 +188,11 @@ R2 اختياري. عند استخدامه جهّز bucket/CORS وأسراره �
 منذ `0020` أصبحت حقول R2 مُدارة عبر دوال قاعدة البيانات والمشغّل `guard_r2_storage`: الحجز عبر `reserve_video_upload(p_video)` دون `p_limit`، والاكتمال عبر `complete_video_upload(p_video)`. الحصة في `public.storage_limits.max_shared_bytes`، وقيمتها المتحققة `1073741824` بايت (1 GiB)؛ لا تُغيّر إلا بـSQL بصفة مالك قاعدة البيانات وبعد الموافقة. أُزيل استخدام `R2_MAX_SHARED_BYTES` من الكود و`.env.example`، ولم يعد يتحكم في الحصة.
 
 مراجع: [Pages advanced mode](https://developers.cloudflare.com/pages/functions/advanced-mode/)، [DNS خارجي](https://developers.cloudflare.com/pages/configuration/custom-domains/)، [حدود Pages](https://developers.cloudflare.com/pages/platform/limits/).
+
+## R2 CORS Policy (مطلوب لرفع الفيديو من المتصفح)
+
+لتجنّب أخطاء CORS أو `403 SignatureDoesNotMatch` عند رفع الفيديو مباشرة عبر روابط `PUT` الموقّعة، طبّق ملف [docs/r2-cors-policy.json](docs/r2-cors-policy.json) (يحدد `"AllowedHeaders": ["content-type"]` صراحةً):
+
+```powershell
+aws s3api put-bucket-cors --bucket <YOUR_BUCKET_NAME> --cors-configuration file://docs/r2-cors-policy.json --endpoint-url https://<YOUR_ACCOUNT_ID>.r2.cloudflarestorage.com --region auto
+```
