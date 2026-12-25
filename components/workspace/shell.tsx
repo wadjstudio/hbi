@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { BrandLockup, BrandMark } from "@/components/brand/brand-lockup";
 import { IdentityImage } from "@/components/brand/identity-image";
 import { useWorkspace } from "./provider";
@@ -25,6 +26,7 @@ import {
   CloudUpload,
   ChevronDown,
   Database,
+  LayoutGrid,
 } from "lucide-react";
 const navigation = [
   ["اليوم", "Today", "/overview"],
@@ -35,6 +37,7 @@ const navigation = [
   ["اللاعبون", "Players", "/players"],
   ["معمل الفيديو", "Video Lab", "/video-lab"],
   ["التكتيكات", "Tactics", "/tactics"],
+  ["لوحة الكابتن", "Captain Board", "/captain-board"],
   ["التقارير", "Reports", "/reports"],
   ["قوائم المقاطع", "Playlists", "/playlists"],
   ["الاجتماعات", "Meetings", "/meetings"],
@@ -50,6 +53,7 @@ const navigationIcons = [
   CircleUser,
   Film,
   Crosshair,
+  LayoutGrid,
   BarChart3,
   ListVideo,
   Presentation,
@@ -115,6 +119,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
     </nav>
   );
   return (
+    <MotionConfig reducedMotion="user">
     <div className="workspace-shell hbi-shell sesen-shell">
       <a className="workspace-skip-link" href="#main-content">
         {w.t("انتقل إلى المحتوى", "Skip to content")}
@@ -428,11 +433,28 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
               </form>
             </Panel>
           ) : (
-            children
+            <motion.div
+              key={path}
+              initial={{ opacity: 0.92, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+            >
+              {children}
+            </motion.div>
           )}
         </main>
+        <AnimatePresence>
         {w.syncNotice && (
-          <div className="sesen-sync-toast" role="status" aria-live="polite">
+          <motion.div
+            key="sync-toast"
+            className="sesen-sync-toast"
+            role="status"
+            aria-live="polite"
+            initial={{ opacity: 0, y: 18, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 12, scale: 0.96 }}
+            transition={{ duration: 0.18 }}
+          >
             <span>{w.syncNotice}</span>
             <button
               type="button"
@@ -441,13 +463,15 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
             >
               <X size={15} aria-hidden="true" />
             </button>
-          </div>
+          </motion.div>
         )}
+        </AnimatePresence>
         {w.org && w.ready && !path.endsWith("/bench") && <nav className="coach-bottom-nav" aria-label={w.t("اختصارات المدرب","Coach shortcuts")}>
           {navigation.slice(0,4).map(([ar,en,href],i)=>{const Icon=navigationIcons[i]!;const active=path.startsWith(href);return <Link href={href} key={href} aria-current={active?"page":undefined}><Icon size={21} aria-hidden="true"/><span>{w.t(ar,en)}</span></Link>;})}
           <button type="button" onClick={()=>drawer.current?.showModal()}><Menu size={21} aria-hidden="true"/><span>{w.t("المزيد","More")}</span></button>
         </nav>}
       </div>
     </div>
+    </MotionConfig>
   );
 }

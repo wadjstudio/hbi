@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useWorkspace } from "./provider";
 import { Panel, Notice, useAction, rowLabel } from "./controls";
 import { DrawingEditor } from "./drawing";
@@ -14,10 +15,17 @@ import {
 export function Tactics() {
   const w = useWorkspace();
   return (
-    <Entities
-      table="tactic_documents"
-      title={w.t("مكتبة التكتيكات", "Tactical library")}
-    />
+    <>
+      <div className="toolbar" style={{ marginBottom: "0.75rem" }}>
+        <Link className="workbench-link" href="/captain-board">
+          {w.t("افتح لوحة الكابتن التفاعلية (2D / 3D)", "Open Interactive Captain Board (2D / 3D)")} →
+        </Link>
+      </div>
+      <Entities
+        table="tactic_documents"
+        title={w.t("مكتبة التكتيكات", "Tactical library")}
+      />
+    </>
   );
 }
 export function TacticBoard({

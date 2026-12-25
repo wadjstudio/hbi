@@ -1,0 +1,235 @@
+.shell {
+  display: grid;
+  gap: 0.9rem;
+}
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.9rem 1.1rem;
+  border-radius: 14px;
+  border: 1px solid #1e3b46;
+  background: linear-gradient(145deg, #0c191e, #071014);
+}
+
+.titleGroup {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 200px;
+}
+
+.kicker {
+  font-size: 0.72rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #d8b57b;
+}
+
+.titleInput {
+  background: transparent;
+  border: 0;
+  border-bottom: 1px dashed #29505e;
+  border-radius: 0;
+  padding: 0.15rem 0;
+  font-size: 1.18rem;
+  font-weight: 700;
+  color: #f4f1ea;
+  min-height: 0;
+}
+
+.modeTabs {
+  display: inline-flex;
+  padding: 0.22rem;
+  border-radius: 999px;
+  border: 1px solid #244854;
+  background: #061015;
+  gap: 0.2rem;
+}
+
+.modeTab {
+  min-height: 36px;
+  padding: 0.3rem 0.9rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #9bb1bc;
+  font-weight: 600;
+  font-size: 0.85rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.modeTab[aria-pressed="true"] {
+  background: linear-gradient(90deg, #11d3d7, #1fe6df);
+  color: #041016;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.65rem 0.8rem;
+  border-radius: 12px;
+  border: 1px solid #1b3640;
+  background: #081318;
+}
+
+.toolChip {
+  min-height: 38px;
+  padding: 0.3rem 0.65rem;
+  border-radius: 9px;
+  border: 1px solid #24424d;
+  background: #0e1e25;
+  color: #dce9ef;
+  font-size: 0.82rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.toolChip[aria-pressed="true"] {
+  border-color: #11d3d7;
+  background: rgba(17, 211, 215, 0.18);
+  color: #c2fbfb;
+}
+
+.toolChipPrimary {
+  border-color: transparent;
+  background: linear-gradient(90deg, #11d3d7, #1fe6df);
+  color: #041016;
+  font-weight: 700;
+}
+
+.divider {
+  width: 1px;
+  height: 24px;
+  background: #1f3c47;
+  margin-inline: 0.15rem;
+}
+
+.stageCard {
+  position: relative;
+  border-radius: 16px;
+  border: 1px solid #1e3b46;
+  background: #050c10;
+  overflow: hidden;
+  padding: 0.65rem;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+}
+
+.canvasWrap {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 2 / 1;
+  min-height: 220px;
+  border-radius: 12px;
+  overflow: hidden;
+  touch-action: none;
+}
+
+.canvas3dWrap {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  min-height: 320px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 25%, #112d38, #040a0e);
+}
+
+.cameraBar {
+  position: absolute;
+  inset-block-start: 0.7rem;
+  inset-inline-start: 0.7rem;
+  z-index: 4;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.playback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.7rem 0.85rem;
+  border-radius: 12px;
+  border: 1px solid #1b3640;
+  background: #081318;
+}
+
+.frameRail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  flex: 1;
+  min-width: 180px;
+}
+
+.framePill {
+  min-width: 40px;
+  min-height: 36px;
+  padding: 0.25rem 0.65rem;
+  border-radius: 999px;
+  border: 1px solid #264652;
+  background: #0d1d24;
+  color: #b9cdd6;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.framePill[aria-current="step"] {
+  border-color: #d8b57b;
+  background: rgba(216, 181, 123, 0.2);
+  color: #f8e4be;
+}
+
+.status {
+  font-size: 0.82rem;
+  color: #9bf6f6;
+}
+
+.presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.fallback {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  padding: 1.5rem;
+  text-align: center;
+  color: #b6c4cf;
+}
+
+.loading {
+  display: grid;
+  place-items: center;
+  min-height: 280px;
+  color: #8eb2be;
+  font-size: 0.9rem;
+}
+
+@media (max-width: 640px) {
+  .toolChip {
+    min-height: 44px;
+    padding: 0.35rem 0.7rem;
+  }
+  .canvas3dWrap {
+    aspect-ratio: 4 / 3;
+    min-height: 260px;
+  }
+}
