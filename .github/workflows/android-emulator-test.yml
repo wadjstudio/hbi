@@ -136,11 +136,28 @@ jobs:
           grep -Eq "versionCode=${version}([[:space:]]|$)" emulator-evidence/00-package.txt
 
           echo "--- TEST 1: Native MainActivity -> Splash Animation + /mobile-bench ---"
+          adb shell cmd connectivity airplane-mode disable
+          adb shell svc wifi enable
+          adb shell svc data enable
+          for attempt in {1..20}; do
+            adb shell dumpsys connectivity > emulator-evidence/00-network.txt
+            if grep -E 'Active default network: [0-9]+' emulator-evidence/00-network.txt; then
+              break
+            fi
+            sleep 2
+          done
+          adb shell cmd wifi status > emulator-evidence/00-wifi.txt
+          grep -E 'Active default network: [0-9]+' emulator-evidence/00-network.txt
+
           adb logcat -c
           adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n online.wadj.hbi/.MainActivity | tee emulator-evidence/01-am-start.txt
           sleep 0.6 || sleep 1
           adb exec-out screencap -p > emulator-evidence/00-splash-animation.png
-          wait_for_screen emulator-evidence/01-bench.xml 'دكة المباراة|Match bench'
+          if ! wait_for_screen emulator-evidence/01-bench.xml 'دكة المباراة|Match bench'; then
+            adb exec-out screencap -p > emulator-evidence/01-live-mobile-bench.png
+            adb logcat -d -v time > emulator-evidence/01-logcat-full.txt
+            exit 1
+          fi
           adb exec-out screencap -p > emulator-evidence/01-live-mobile-bench.png
           check_activity emulator-evidence/01-resumed-activity.txt
           adb logcat -d -v time > emulator-evidence/01-logcat-full.txt
@@ -157,6 +174,7 @@ jobs:
           adb logcat -c
           adb shell am force-stop online.wadj.hbi
           adb shell pm clear online.wadj.hbi
+          adb shell cmd connectivity airplane-mode enable
           adb shell svc wifi disable
           adb shell svc data disable
           sleep 2
@@ -166,6 +184,7 @@ jobs:
           adb exec-out screencap -p > emulator-evidence/03-offline-recovery.png
           check_activity emulator-evidence/03-resumed-activity.txt
           adb logcat -d -v time > emulator-evidence/03-logcat-full.txt
+          adb shell cmd connectivity airplane-mode disable || true
           adb shell svc wifi enable || true
           adb shell svc data enable || true
 
@@ -186,7 +205,7 @@ jobs:
           ram-size: 3072M
           disk-size: 4096M
           disable-animations: false
-          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           script: bash "$RUNNER_TEMP/run-emu-tests.sh"
       - uses: actions/upload-artifact@v4
         if: always()
