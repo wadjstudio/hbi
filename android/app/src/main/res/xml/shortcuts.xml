@@ -37,14 +37,13 @@
             android:targetClass="online.wadj.hbi.MainActivity" />
     </shortcut>
     <shortcut
-        android:shortcutId="login"
+        android:shortcutId="legacy_bench"
         android:enabled="true"
-        android:icon="@drawable/ic_shortcut_login"
-        android:shortcutShortLabel="@string/shortcut_login_short"
-        android:shortcutLongLabel="@string/shortcut_login_long">
+        android:icon="@drawable/ic_shortcut_legacy_bench"
+        android:shortcutShortLabel="@string/shortcut_legacy_bench_short"
+        android:shortcutLongLabel="@string/shortcut_legacy_bench_long">
         <intent
-            android:action="android.intent.action.VIEW"
-            android:data="https://hbi.wadj.online/login"
+            android:action="online.wadj.hbi.OPEN_LEGACY_BENCH"
             android:targetPackage="online.wadj.hbi"
             android:targetClass="online.wadj.hbi.MainActivity" />
     </shortcut>

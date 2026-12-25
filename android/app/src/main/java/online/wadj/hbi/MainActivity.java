@@ -7,6 +7,7 @@ import android.animation.ValueAnimator;
 import android.annotation.SuppressLint;
 import android.app.DownloadManager;
 import android.content.ActivityNotFoundException;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
@@ -26,13 +27,13 @@ import android.os.VibratorManager;
 import android.provider.Settings;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.view.animation.AccelerateDecelerateInterpolator;
 import android.view.animation.DecelerateInterpolator;
 import android.view.animation.LinearInterpolator;
 import android.webkit.CookieManager;
 import android.webkit.DownloadListener;
-import android.webkit.JavascriptInterface;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.SslErrorHandler;
 import android.webkit.URLUtil;
@@ -62,14 +63,21 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
+import androidx.webkit.WebMessageCompat;
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 public class MainActivity extends AppCompatActivity {
     private static final String APP_ORIGIN = "https://hbi.wadj.online";
     private static final String APP_HOST = "hbi.wadj.online";
     private static final String DEFAULT_URL = APP_ORIGIN + "/mobile-bench";
+    private static final String LEGACY_BENCH_ACTION = "online.wadj.hbi.OPEN_LEGACY_BENCH";
+    private static final String LAST_URL_STATE = "sesen.lastRequestedUrl";
+    private static final String HAPTICS_CHANNEL = "SesenNativeHaptics";
     private static final String LOGIN_URL = APP_ORIGIN + "/login";
     private static final long SPLASH_TIMEOUT_MS = 12_000L;
 
@@ -88,13 +96,16 @@ public class MainActivity extends AppCompatActivity {
     private ValueCallback<Uri[]> filePathCallback;
     private ActivityResultLauncher<Intent> fileChooserLauncher;
     private boolean mainFrameFailed = false;
-    private boolean renderProcessCrashed = false;
     private String lastRequestedUrl = DEFAULT_URL;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         EdgeToEdge.enable(this);
         super.onCreate(savedInstanceState);
+        if (openLegacyBench(getIntent())) {
+            finish();
+            return;
+        }
         setContentView(R.layout.activity_main);
 
         configureSystemBars();
@@ -141,23 +152,15 @@ public class MainActivity extends AppCompatActivity {
         configureSwipeRefresh();
         configureWebView();
 
-        retryButton.setOnClickListener(v -> {
-            if (renderProcessCrashed) {
-                recreate();
-                return;
-            }
-            loadTarget(lastRequestedUrl);
-        });
+        retryButton.setOnClickListener(v -> loadTarget(lastRequestedUrl));
         loginButton.setOnClickListener(v -> loadTarget(LOGIN_URL));
-        browserButton.setOnClickListener(v -> openExternal(Uri.parse(lastRequestedUrl)));
+        browserButton.setOnClickListener(v -> openInBrowser(lastRequestedUrl));
 
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
-                if (errorOverlay.getVisibility() == View.VISIBLE && webView.canGoBack()) {
+                if (webView != null && webView.canGoBack()) {
                     errorOverlay.setVisibility(View.GONE);
-                    webView.goBack();
-                } else if (webView.canGoBack()) {
                     webView.goBack();
                 } else {
                     setEnabled(false);
@@ -168,17 +171,21 @@ public class MainActivity extends AppCompatActivity {
 
         String initialUrl = resolveSafeLaunchUrl(getIntent());
         if (savedInstanceState != null) {
-            webView.restoreState(savedInstanceState);
-            hideSplash();
-        } else {
-            startSplashAnimations();
-            loadTarget(initialUrl);
+            initialUrl = savedInstanceState.getString(LAST_URL_STATE, initialUrl);
+            if (webView.restoreState(savedInstanceState) != null) {
+                lastRequestedUrl = isTrustedAppUrl(initialUrl) ? initialUrl : DEFAULT_URL;
+                hideSplash();
+                return;
+            }
         }
+        startSplashAnimations();
+        loadTarget(initialUrl);
     }
 
     @Override
     protected void onNewIntent(@NonNull Intent intent) {
         super.onNewIntent(intent);
+        if (openLegacyBench(intent)) return;
         setIntent(intent);
         String url = resolveSafeLaunchUrl(intent);
         if (isTrustedAppUrl(url)) {
@@ -201,6 +208,7 @@ public class MainActivity extends AppCompatActivity {
         swipeRefresh.setColorSchemeResources(R.color.sesen_cyan, R.color.sesen_gold);
         swipeRefresh.setProgressBackgroundColorSchemeResource(R.color.sesen_panel);
         swipeRefresh.setOnChildScrollUpCallback((parent, child) -> {
+            if (webView == null) return true;
             String url = webView.getUrl();
             // Avoid accidental reloads during frantic live bench taps.
             if (url != null && (url.contains("/mobile-bench") || url.contains("mode=bench"))) {
@@ -209,6 +217,10 @@ public class MainActivity extends AppCompatActivity {
             return webView.canScrollVertically(-1);
         });
         swipeRefresh.setOnRefreshListener(() -> {
+            if (webView == null) {
+                swipeRefresh.setRefreshing(false);
+                return;
+            }
             mainFrameFailed = false;
             errorOverlay.setVisibility(View.GONE);
             webView.reload();
@@ -237,43 +249,55 @@ public class MainActivity extends AppCompatActivity {
         webView.setWebViewClient(new SesenWebViewClient());
         webView.setWebChromeClient(new SesenWebChromeClient());
         webView.setDownloadListener(new SesenDownloadListener());
-        webView.addJavascriptInterface(new HapticsBridge(), "SesenHaptics");
+        configureHaptics(webView);
     }
 
-    private final class HapticsBridge {
-        @JavascriptInterface
-        public void trigger(String kind) {
-            if (kind == null) return;
-            mainHandler.post(() -> {
-                String currentUrl = webView.getUrl();
-                if (!isTrustedAppUrl(currentUrl)) return;
-                switch (kind) {
-                    case "tap":
-                        webView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                        break;
-                    case "goal":
-                        vibratePattern(new long[]{0, 18, 30, 28});
-                        break;
-                    case "save":
-                        vibratePattern(new long[]{0, 16, 24, 16});
-                        break;
-                    case "warning":
-                        vibratePattern(new long[]{0, 35, 40, 35});
-                        break;
-                    case "undo":
-                        webView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
-                        break;
-                    case "error":
-                        vibratePattern(new long[]{0, 50, 35, 50});
-                        break;
-                    default:
-                        break;
-                }
-            });
+    private void configureHaptics(WebView view) {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
+                || !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return;
+
+        WebViewCompat.addWebMessageListener(
+                view, HAPTICS_CHANNEL, Collections.singleton(APP_ORIGIN),
+                (source, message, origin, isMainFrame, reply) -> {
+                    if (source == webView && isMainFrame && isTrustedAppUrl(origin.toString())
+                            && message.getType() == WebMessageCompat.TYPE_STRING) {
+                        triggerHaptic(source, message.getData());
+                    }
+                });
+        WebViewCompat.addDocumentStartJavaScript(view,
+                "if (window.top === window && window." + HAPTICS_CHANNEL + ") {"
+                        + "window.SesenHaptics = { trigger(kind) { window." + HAPTICS_CHANNEL
+                        + ".postMessage(kind); } }; }",
+                Collections.singleton(APP_ORIGIN));
+    }
+
+    private void triggerHaptic(WebView view, String kind) {
+        if (kind == null) return;
+        switch (kind) {
+            case "tap":
+                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                break;
+            case "goal":
+                vibratePattern(view, new long[]{0, 18, 30, 28});
+                break;
+            case "save":
+                vibratePattern(view, new long[]{0, 16, 24, 16});
+                break;
+            case "warning":
+                vibratePattern(view, new long[]{0, 35, 40, 35});
+                break;
+            case "undo":
+                view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                break;
+            case "error":
+                vibratePattern(view, new long[]{0, 50, 35, 50});
+                break;
+            default:
+                break;
         }
     }
 
-    private void vibratePattern(long[] timings) {
+    private void vibratePattern(WebView view, long[] timings) {
         try {
             Vibrator vibrator;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -283,7 +307,7 @@ public class MainActivity extends AppCompatActivity {
                 vibrator = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
             }
             if (vibrator == null || !vibrator.hasVibrator()) {
-                webView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                 return;
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -292,13 +316,17 @@ public class MainActivity extends AppCompatActivity {
                 vibrator.vibrate(timings, -1);
             }
         } catch (RuntimeException ignored) {
-            webView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
         }
     }
 
     private void loadTarget(String url) {
         String safeUrl = isTrustedAppUrl(url) ? url : DEFAULT_URL;
         lastRequestedUrl = safeUrl;
+        if (webView == null) {
+            recreate();
+            return;
+        }
         mainFrameFailed = false;
         errorOverlay.setVisibility(View.GONE);
         progressBar.setVisibility(View.VISIBLE);
@@ -491,7 +519,10 @@ public class MainActivity extends AppCompatActivity {
     private boolean isTrustedAppUrl(String url) {
         if (url == null) return false;
         Uri uri = Uri.parse(url);
-        return "https".equalsIgnoreCase(uri.getScheme()) && APP_HOST.equalsIgnoreCase(uri.getHost());
+        return "https".equalsIgnoreCase(uri.getScheme())
+                && APP_HOST.equalsIgnoreCase(uri.getHost())
+                && (uri.getPort() == -1 || uri.getPort() == 443)
+                && uri.getUserInfo() == null;
     }
 
     private boolean isNetworkConnected() {
@@ -499,6 +530,25 @@ public class MainActivity extends AppCompatActivity {
         if (cm == null) return true;
         NetworkCapabilities caps = cm.getNetworkCapabilities(cm.getActiveNetwork());
         return caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
+    }
+
+    private boolean openLegacyBench(Intent intent) {
+        if (intent == null || !LEGACY_BENCH_ACTION.equals(intent.getAction())) return false;
+        openInBrowser(DEFAULT_URL);
+        return true;
+    }
+
+    private void openInBrowser(String url) {
+        Intent open = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+        open.addCategory(Intent.CATEGORY_BROWSABLE);
+        Intent chooser = Intent.createChooser(open, getString(R.string.open_in_browser));
+        chooser.putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS,
+                new ComponentName[]{getComponentName()});
+        try {
+            startActivity(chooser);
+        } catch (ActivityNotFoundException ignored) {
+            Toast.makeText(this, R.string.error_title, Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void openExternal(Uri uri) {
@@ -524,7 +574,7 @@ public class MainActivity extends AppCompatActivity {
             if (isTrustedAppUrl(uri.toString())) {
                 return false;
             }
-            openExternal(uri);
+            if (request.isForMainFrame()) openExternal(uri);
             return true;
         }
 
@@ -582,9 +632,11 @@ public class MainActivity extends AppCompatActivity {
 
         @Override
         public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
-            renderProcessCrashed = true;
-            mainFrameFailed = true;
-            showError(R.string.error_title, R.string.error_body);
+            if (view == webView) {
+                mainFrameFailed = true;
+                disposeWebView();
+                showError(R.string.error_title, R.string.error_body);
+            }
             return true;
         }
     }
@@ -650,31 +702,42 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onSaveInstanceState(@NonNull Bundle outState) {
         super.onSaveInstanceState(outState);
-        webView.saveState(outState);
+        outState.putString(LAST_URL_STATE, lastRequestedUrl);
+        if (webView != null) webView.saveState(outState);
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        webView.onResume();
+        if (webView != null) webView.onResume();
     }
 
     @Override
     protected void onPause() {
-        webView.onPause();
+        if (webView != null) webView.onPause();
         CookieManager.getInstance().flush();
         super.onPause();
+    }
+
+    private void disposeWebView() {
+        WebView previous = webView;
+        webView = null;
+        if (previous == null) return;
+        if (filePathCallback != null) {
+            filePathCallback = null;
+        }
+        if (previous.getParent() instanceof ViewGroup) {
+            ((ViewGroup) previous.getParent()).removeView(previous);
+        }
+        previous.destroy();
     }
 
     @Override
     protected void onDestroy() {
         mainHandler.removeCallbacks(hideSplashRunnable);
         stopSplashAnimations();
-        if (filePathCallback != null) {
-            filePathCallback.onReceiveValue(null);
-            filePathCallback = null;
-        }
-        webView.destroy();
+        if (filePathCallback != null) filePathCallback.onReceiveValue(null);
+        disposeWebView();
         super.onDestroy();
     }
 }

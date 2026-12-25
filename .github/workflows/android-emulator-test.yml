@@ -3,7 +3,11 @@ name: Test SESEN Android (Emulator)
 on:
   workflow_dispatch:
   push:
-    branches: [refactor/android-native-2.0.0]
+    branches: [refactor/android-native-2.0.0, codex/android-release-hardening]
+    paths:
+      - android/**
+      - .github/workflows/android-emulator-test.yml
+  pull_request:
     paths:
       - android/**
       - .github/workflows/android-emulator-test.yml
@@ -17,6 +21,13 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 2437541eaadc4b45328ed154da6d467de9b1dd97
+          path: legacy-source
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -51,6 +62,7 @@ jobs:
         shell: bash
         run: |
           gradle --project-dir android --no-daemon :app:assembleRelease
+          gradle --project-dir legacy-source/android --no-daemon :app:assembleRelease
           build_tools="$ANDROID_HOME/build-tools/35.0.0"
           "$build_tools/zipalign" -p -f 4 \
             android/app/build/outputs/apk/release/app-release-unsigned.apk \
@@ -67,6 +79,18 @@ jobs:
             --out "$RUNNER_TEMP/SESEN-test.apk" \
             "$RUNNER_TEMP/SESEN-aligned.apk"
           java -jar "$build_tools/lib/apksigner.jar" verify --verbose "$RUNNER_TEMP/SESEN-test.apk"
+          "$build_tools/zipalign" -p -f 4 \
+            legacy-source/android/app/build/outputs/apk/release/app-release-unsigned.apk \
+            "$RUNNER_TEMP/SESEN-legacy-aligned.apk"
+          java -jar "$build_tools/lib/apksigner.jar" sign \
+            --ks "$RUNNER_TEMP/test-only.p12" --ks-key-alias testonly \
+            --ks-pass "pass:$pass" \
+            --out "$RUNNER_TEMP/SESEN-legacy-test.apk" \
+            "$RUNNER_TEMP/SESEN-legacy-aligned.apk"
+          "$build_tools/aapt" dump badging "$RUNNER_TEMP/SESEN-test.apk" \
+            | sed -n "s/^package: .*versionCode='\([0-9][0-9]*\)'.*/\1/p" \
+            > "$RUNNER_TEMP/sesen-version-code"
+          test -s "$RUNNER_TEMP/sesen-version-code"
       - name: Write emulator test script
         shell: bash
         run: |
@@ -82,25 +106,51 @@ jobs:
             adb shell dumpsys webviewupdate | head -n 12 || true
           } > emulator-evidence/00-env.txt
 
+          check_activity() {
+            adb shell dumpsys activity activities | tr -d '\r' \
+              | grep -E 'topResumedActivity|mResumedActivity|ResumedActivity' > "$1"
+            grep -F 'online.wadj.hbi/.MainActivity' "$1"
+          }
+
+          wait_for_screen() {
+            local evidence="$1" pattern="$2"
+            for attempt in {1..10}; do
+              if adb shell uiautomator dump /sdcard/sesen-screen.xml >/dev/null \
+                && adb exec-out cat /sdcard/sesen-screen.xml > "$evidence" \
+                && grep -Eq "$pattern" "$evidence"; then
+                return
+              fi
+              sleep 2
+            done
+            echo "Expected screen was not shown: $pattern"
+            return 1
+          }
+
+          echo "--- Install 1.0.2 and update in place ---"
+          adb install "$RUNNER_TEMP/SESEN-legacy-test.apk" | tee emulator-evidence/00-install-legacy.txt
+          adb shell dumpsys package online.wadj.hbi > emulator-evidence/00-package-before.txt
+          grep -Eq 'versionCode=3([[:space:]]|$)' emulator-evidence/00-package-before.txt
           adb install -r "$RUNNER_TEMP/SESEN-test.apk" | tee emulator-evidence/00-install.txt
-          adb shell dumpsys package online.wadj.hbi | grep -E "versionCode|versionName|minSdk|targetSdk" > emulator-evidence/00-package.txt || true
+          adb shell dumpsys package online.wadj.hbi > emulator-evidence/00-package.txt
+          version="$(cat "$RUNNER_TEMP/sesen-version-code")"
+          grep -Eq "versionCode=${version}([[:space:]]|$)" emulator-evidence/00-package.txt
 
           echo "--- TEST 1: Native MainActivity -> Splash Animation + /mobile-bench ---"
           adb logcat -c
           adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n online.wadj.hbi/.MainActivity | tee emulator-evidence/01-am-start.txt
           sleep 0.6 || sleep 1
           adb exec-out screencap -p > emulator-evidence/00-splash-animation.png
-          sleep 12
+          wait_for_screen emulator-evidence/01-bench.xml 'دكة المباراة|Match bench'
           adb exec-out screencap -p > emulator-evidence/01-live-mobile-bench.png
-          adb shell dumpsys activity activities | grep -E "topResumedActivity|ResumedActivity" > emulator-evidence/01-resumed-activity.txt || true
+          check_activity emulator-evidence/01-resumed-activity.txt
           adb logcat -d -v time > emulator-evidence/01-logcat-full.txt
 
           echo "--- TEST 2: Deep link -> live /login ---"
           adb logcat -c
           adb shell am start -W -a android.intent.action.VIEW -d "https://hbi.wadj.online/login" online.wadj.hbi | tee emulator-evidence/02-am-start.txt
-          sleep 10
+          wait_for_screen emulator-evidence/02-login.xml 'كلمة المرور|[Pp]assword'
           adb exec-out screencap -p > emulator-evidence/02-live-login.png
-          adb shell dumpsys activity activities | grep -E "topResumedActivity|ResumedActivity" > emulator-evidence/02-resumed-activity.txt || true
+          check_activity emulator-evidence/02-resumed-activity.txt
           adb logcat -d -v time > emulator-evidence/02-logcat-full.txt
 
           echo "--- TEST 3: Offline first-run native Arabic recovery ---"
@@ -111,9 +161,10 @@ jobs:
           adb shell svc data disable
           sleep 2
           adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n online.wadj.hbi/.MainActivity | tee emulator-evidence/03-am-start.txt
-          sleep 6
+          wait_for_screen emulator-evidence/03-recovery.xml 'resource-id="online.wadj.hbi:id/errorTitle"[^>]*|لا يوجد اتصال بالإنترنت'
+          grep -F 'لا يوجد اتصال بالإنترنت' emulator-evidence/03-recovery.xml
           adb exec-out screencap -p > emulator-evidence/03-offline-recovery.png
-          adb shell dumpsys activity activities | grep -E "topResumedActivity|ResumedActivity" > emulator-evidence/03-resumed-activity.txt || true
+          check_activity emulator-evidence/03-resumed-activity.txt
           adb logcat -d -v time > emulator-evidence/03-logcat-full.txt
           adb shell svc wifi enable || true
           adb shell svc data enable || true
@@ -123,8 +174,7 @@ jobs:
             echo "FAIL: FATAL CRASH detected in online.wadj.hbi!"
             exit 1
           fi
-          grep -q "online.wadj.hbi/.MainActivity" emulator-evidence/01-resumed-activity.txt
-          echo "PASS: Zero crashes and MainActivity stayed foreground across all tests."
+          echo "PASS: In-place package update, bench, login and offline recovery."
           EOF
           chmod +x "$RUNNER_TEMP/run-emu-tests.sh"
       - name: Run APK on Android 15 emulator

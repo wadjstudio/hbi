@@ -18,7 +18,7 @@
     <string name="shortcut_matches_long">مباريات الفريق</string>
     <string name="shortcut_training_short">التدريب</string>
     <string name="shortcut_training_long">خطة التدريب</string>
-    <string name="shortcut_login_short">الدخول</string>
-    <string name="shortcut_login_long">تسجيل الدخول</string>
+    <string name="shortcut_legacy_bench_short">الدكة السابقة</string>
+    <string name="shortcut_legacy_bench_long">استرجاع الدكة السابقة</string>
     <string name="asset_statements" translatable="false">[{\"relation\":[\"delegate_permission/common.handle_all_urls\"],\"target\":{\"namespace\":\"web\",\"site\":\"https://hbi.wadj.online\"}}]</string>
 </resources>
