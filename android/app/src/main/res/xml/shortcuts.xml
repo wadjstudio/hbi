@@ -39,7 +39,7 @@
     <shortcut
         android:shortcutId="legacy_bench"
         android:enabled="true"
-        android:icon="@drawable/ic_shortcut_legacy_bench"
+        android:icon="@drawable/ic_shortcut_bench"
         android:shortcutShortLabel="@string/shortcut_legacy_bench_short"
         android:shortcutLongLabel="@string/shortcut_legacy_bench_long">
         <intent
