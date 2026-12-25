@@ -1,27 +1,24 @@
 "use client";
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useWorkspace } from "./provider";
 import { Panel, Notice, SelectRow, useAction, rowLabel } from "./controls";
-import { DrawingEditor } from "./drawing";
 import { AnnotationLibrary } from "./annotation-library";
 import { ReviewQueue } from "./review-queue";
 import { LocalAnalysisReview } from "./local-analysis-review";
-import { BenchEvidence } from "./bench-evidence";
-import { alignedBenchMark, benchResult } from "@/features/analysis/bench-evidence";
 import { CoachClips } from "./coach-clips";
 import { proposalClipId, reviewKey } from "@/features/analysis/local-results";
 import { useTrackingReview } from "@/features/analysis/use-tracking-review";
 import { useEventHistory } from "@/features/analysis/use-event-history";
-import { TrackingOverlay } from "./tracking-overlay";
+import { useEventForm } from "@/features/analysis/use-event-form";
+import { useAnnotationDraft } from "@/features/analysis/use-annotation-draft";
+import { usePlayback } from "@/features/video/use-playback";
 import { TrackingReview, type TrackingSelection } from "./tracking-review";
 import { BrowserScanPanel } from "./browser-scan-panel";
 import { EventParticipants } from "./event-participants";
-import { Court } from "./charts";
 import { parseEventCourtPosition } from "@/features/analysis/contracts";
 import { matchLabel } from "./entities";
 import { getLocalSource, registerLocalSource } from "@/lib/video/local-sources";
-import { cancelR2Upload, uploadVideoToR2 } from "@/lib/r2/upload-client";
 import { inspectVideo } from "@/lib/video/fingerprint";
 import { matchClock, formatTime } from "@/lib/video/time";
 import { positionAt } from "@/lib/analytics/metrics";
@@ -34,16 +31,13 @@ import {
 import { isReferenceMatch } from "@/features/matches/reference-match";
 import { MatchHub } from "./match-hub";
 import { MatchContext } from "./match-context";
-import { ReferenceBroadcast } from "./reference-match";
 import { VideoTransport } from "./video-transport";
 import { VideoSourceSettings } from "./video-source-settings";
 import { AnalysisTimeline } from "./analysis-timeline";
 import { QuickTagDock } from "./quick-tag-dock";
 import { SessionAnalysisRail } from "./session-analysis-rail";
 import { EvidenceDrawer } from "./evidence-drawer";
-import { YouTubePlayerView } from "./youtube-player";
 import { attachYouTubeSource } from "@/features/video/source";
-import type { OnlineController } from "@/lib/video/youtube";
 import { analysisLabel } from "@/features/analysis/labels";
 import * as Tabs from "@radix-ui/react-tabs";
 import { AnalysisSplit } from "./analysis-split";
@@ -54,10 +48,11 @@ import { LineupEditors } from "./lineup-editors";
 import { ClockCalibration } from "./clock-calibration";
 import { SessionSettings } from "./session-settings";
 import { ShotDetailPanel } from "./shot-detail-panel";
+import { EventEditor } from "./event-editor";
+import { VideoAdvancedTools } from "./video-advanced-tools";
+import { VideoSurface } from "./video-surface";
 import { EventFeed } from "./event-feed";
 import { lineupSnapshot } from "@/features/players/lineup-snapshot";
-import { BrandLockup } from "@/components/brand/brand-lockup";
-import { brand } from "@/lib/brand";
 import {
   historicalIntelligence,
   evidenceSource,
@@ -72,7 +67,7 @@ export function VideoWorkspace({
   matchId?: string;
   initialSession?: string;
   initialTimeMs?: number;
-  initialTab?: "analytics" | "events" | "clips";
+  initialTab?: string;
 }) {
   const w = useWorkspace(),
     a = useAction();
@@ -80,15 +75,8 @@ export function VideoWorkspace({
     [sessionId, setSession] = useState(initialSession),
     [videoId, setVideo] = useState(""),
     [url, setUrl] = useState(""),
-    [time, setTime] = useState(initialTimeMs),
-    [tab, setTab] = useState<string>(initialTab);
+    [tab, setTab] = useState(initialTab);
   const [sourceFile, setSourceFile] = useState<File | null>(null);
-  const [r2Uploading, setR2Uploading] = useState(false);
-  const [r2Progress, setR2Progress] = useState<number | null>(null);
-  const [r2Error, setR2Error] = useState("");
-  const [tagToast, setTagToast] = useState("");
-  const tagToastTimer = useRef<number | null>(null);
-  const newFileInput = useRef<HTMLInputElement>(null);
   const [showTracking, setShowTracking] = useState(false);
   const [trackingSelection, setTrackingSelection] = useState<TrackingSelection>(null);
   const [intelligenceScope, setIntelligenceScope] =
@@ -101,66 +89,46 @@ export function VideoWorkspace({
       ),
     );
   }, []);
-  const [playing, setPlaying] = useState(false),
-    [editorOpen, setEditorOpen] = useState(false),
+  const [editorOpen, setEditorOpen] = useState(false),
     [focusTeam, setFocusTeam] = useState(""),
     [selectedId, setSelectedId] = useState(""),
     [evidence, setEvidence] = useState<{ title: string; events: Row[] } | null>(
       null,
-    ),
-    [playbackError, setPlaybackError] = useState("");
-  const fileInput = useRef<HTMLInputElement>(null);
-  const player = useRef<HTMLVideoElement>(null),
-    source = useRef("");
-  const onlinePlayer = useRef<OnlineController | null>(null),
+    );
+  const source = useRef(""),
     surface = useRef<HTMLDivElement>(null);
-  const [onlineReady, setOnlineReady] = useState(false),
-    [onlineDuration, setOnlineDuration] = useState(0),
-    [onlineRates, setOnlineRates] = useState<number[]>([1]);
   const eventHistory = useEventHistory(w.save);
-  const [annotationId, setAnnotationId] = useState(""),
-    [annotationSnapshot, setAnnotationSnapshot] = useState<Row | null>(null),
-    [annotationStart, setAnnotationStart] = useState(0),
-    [annotationEnd, setAnnotationEnd] = useState(0),
-    [templateId, setTemplate] = useState(""),
-    [distance, setDistance] = useState(""),
-    [shotType, setShotType] = useState(""),
-    [rebound, setRebound] = useState("unknown"),
-    [fastBreak, setFastBreak] = useState(false),
-    [goalPoint, setGoalPoint] = useState<{ x: number; y: number } | null>(null);
-  const [team, setTeam] = useState(""),
-    [actor, setActor] = useState(""),
-    [keeper, setKeeper] = useState(""),
-    [eventType, setEventType] = useState("shot"),
-    [result, setResult] = useState("unknown"),
-    [zone, setZone] = useState("unknown"),
-    [empty, setEmpty] = useState(false),
-    [note, setNote] = useState(""),
-    [editId, setEdit] = useState(""),
+  const draft = useAnnotationDraft();
+  const {
+    setAnnotate, setAnnotation, setAnnotationId, setAnnotationSnapshot,
+    setAnnotationStart, setAnnotationEnd,
+  } = draft;
+  const [goalPoint, setGoalPoint] = useState<{ x: number; y: number } | null>(
+    null,
+  );
+  const form = useEventForm();
+  const {
+    templateId, team, setTeam, actor, setActor, keeper, setKeeper,
+    eventType, setEventType, phase, setPhase, eventX, setEventX, eventY,
+    setEventY, result, setResult, empty, setEmpty, shotType, setShotType,
+    distance, setDistance, rebound, setRebound, fastBreak, setFastBreak, zone,
+    setZone, outcome, setOutcome, scoreFor, setScoreFor, scoreAgainst,
+    setScoreAgainst, numericalFor, setNumericalFor, numericalAgainst,
+    setNumericalAgainst, note, setNote, terms, pre, setPre, post,
+    setPost,
+  } = form;
+  const [editId, setEdit] = useState(""),
     [editSnapshot, setEditSnapshot] = useState<{
       event: Row;
       shot: Row | undefined;
-    } | null>(null),
-    [phase, setPhase] = useState("other"),
-    [terms, setTerms] = useState<string[]>([]);
-  const [scoreFor, setScoreFor] = useState(""),
-    [scoreAgainst, setScoreAgainst] = useState(""),
-    [outcome, setOutcome] = useState("unknown");
+    } | null>(null);
   const [court, setCourt] = useState<{ x: number; y: number } | null>(null),
     [period, setPeriod] = useState(1),
     [segEnd, setSegEnd] = useState(0);
-  const [eventX, setEventX] = useState(""),
-    [eventY, setEventY] = useState("");
   const [starting, setStarting] = useState(true),
     [position, setPosition] = useState("CB"),
-    [numericalFor, setNumericalFor] = useState(6),
-    [numericalAgainst, setNumericalAgainst] = useState(6),
-    [annotation, setAnnotation] = useState<Drawing[]>([]),
-    [annotate, setAnnotate] = useState(false),
     [filter, setFilter] = useState("all"),
-    [participantFilter, setParticipantFilter] = useState(""),
-    [pre, setPre] = useState(8),
-    [post, setPost] = useState(4);
+    [participantFilter, setParticipantFilter] = useState("");
   const match = w.list("matches").find((r) => r.id === matchId),
     sessions = w
       .list("analysis_sessions")
@@ -193,12 +161,19 @@ export function VideoWorkspace({
     setTrackingSelection({ scope: trackingScope, frame, track });
     setTab("automatic");
   }
-  const isOnlineSource = video?.storage_mode === "youtube";
-  const duration =
-    n(video?.duration_ms) || (isOnlineSource ? onlineDuration : 0);
-  const available = isOnlineSource
-    ? Boolean(onlineReady && w.online && duration > 0 && !playbackError)
-    : Boolean(url && !playbackError);
+  const playback = usePlayback({
+    video,
+    url,
+    online: w.online,
+    initialTimeMs,
+    t: w.t,
+  });
+  const {
+    time, setTime, playing, setPlaying, playbackError, setPlaybackError,
+    player, onlinePlayer, setOnlineReady, setOnlineDuration, onlineRates,
+    isOnlineSource, duration,
+    available, seek, pause, togglePlayback, captureTime,
+  } = playback;
   const events = w
       .list("events")
       .filter((r) => r.analysis_session_id === sid)
@@ -247,6 +222,8 @@ export function VideoWorkspace({
       assignments: w.list("possession_tactics"),
       terms: w.list("tactical_terms"),
     });
+  const [tagToast, setTagToast] = useState("");
+  const tagToastTimer = useRef<number | null>(null);
   const intelligenceTeam = teams.some((t) => t.id === focusTeam)
     ? focusTeam
     : teams.some((t) => t.id === team)
@@ -314,36 +291,6 @@ export function VideoWorkspace({
     setAnnotationId("");
     setAnnotation([]);
     eventHistory.reset();
-  }
-  function seek(ms: number) {
-    const target = Math.max(0, Math.min(duration || ms, ms));
-    setTime(target);
-    if (isOnlineSource) onlinePlayer.current?.seek(target);
-    else if (player.current) player.current.currentTime = target / 1000;
-  }
-  function pause() {
-    if (isOnlineSource) onlinePlayer.current?.pause();
-    else player.current?.pause();
-  }
-  async function togglePlayback() {
-    if (!available) return;
-    if (isOnlineSource) {
-      if (playing) onlinePlayer.current?.pause();
-      else onlinePlayer.current?.play();
-    } else if (player.current?.paused) await player.current.play();
-    else player.current?.pause();
-  }
-  function captureTime() {
-    if (!available)
-      throw new Error(
-        w.t("شغّل مصدر الفيديو أولًا", "Load the video source first"),
-      );
-    const ms = isOnlineSource
-      ? onlinePlayer.current?.time()
-      : (player.current?.currentTime ?? NaN) * 1000;
-    if (ms == null || !Number.isFinite(ms) || ms < 0 || ms > duration)
-      throw new Error("Video time is unavailable or outside the source");
-    return Math.round(ms);
   }
   async function attachOnline(url: string) {
     if (!match || !w.online) throw new Error("Select a match while online");
@@ -418,7 +365,6 @@ export function VideoWorkspace({
     }
     clearEditing();
     setPlaybackError("");
-    setPlaying(false);
     setTime(!asNew && video && !isOnlineSource ? time : 0);
     setVideo(v.id);
     setSegEnd(meta.duration / 1000);
@@ -427,7 +373,6 @@ export function VideoWorkspace({
     source.current = meta.url;
     setUrl(meta.url);
     setTeam(s(match.home_team_id));
-    setFocusTeam((current) => current || s(match.home_team_id));
   }
   async function record(
     selectedType = eventType,
@@ -558,15 +503,8 @@ export function VideoWorkspace({
         e.preventDefault();
         void a.run(togglePlayback);
       }
-      if (e.key === "ArrowLeft") {
-        e.preventDefault();
-        seek(Math.max(0, time - 5000));
-      }
-      if (e.key === "ArrowRight") {
-        e.preventDefault();
-        seek(Math.min(duration, time + 5000));
-      }
-      const mod = e.ctrlKey || e.metaKey;
+      if (e.key === "ArrowLeft") seek(Math.max(0, time - 5000));
+      if (e.key === "ArrowRight") seek(Math.min(duration, time + 5000));
       const quick = (
         (w.list("tagging_templates").find((r) => r.id === templateId)
           ?.buttons ?? []) as {
@@ -576,17 +514,16 @@ export function VideoWorkspace({
           post_seconds: number;
         }[]
       ).find((b) => b.key && b.key === e.key.toLowerCase());
-      if (quick && !mod && !e.altKey) {
+      if (quick && !e.ctrlKey) {
         setPre(quick.pre_seconds);
         setPost(quick.post_seconds);
         void a.run(() => record(quick.event_type));
-      } else if (e.key.toLowerCase() === "t" && !mod && !e.altKey)
-        void a.run(record);
-      if (mod && e.key.toLowerCase() === "z") {
+      } else if (e.key.toLowerCase() === "t" && !e.ctrlKey) void a.run(record);
+      if (e.ctrlKey && e.key === "z") {
         e.preventDefault();
-        void a.run(() => eventHistory.step(e.shiftKey ? "redo" : "undo"));
+        void a.run(() => eventHistory.step("undo"));
       }
-      if (mod && e.key.toLowerCase() === "y") {
+      if (e.ctrlKey && e.key === "y") {
         e.preventDefault();
         void a.run(() => eventHistory.step("redo"));
       }
@@ -733,7 +670,7 @@ export function VideoWorkspace({
       }
     for (const id of pausedLayers.current)
       if (!active.some((r) => r.id === id)) pausedLayers.current.delete(id);
-  }, [time, sid, w.rows, w.org, video?.id, isOnlineSource]);
+  }, [time, sid, w.rows, w.org, video?.id, player, onlinePlayer, isOnlineSource]);
   async function startPossession() {
     if (open) throw new Error("Close current possession");
     const timestamp = captureTime();
@@ -822,7 +759,6 @@ export function VideoWorkspace({
         </Notice>
       )}
       {playbackError && <Notice>{playbackError}</Notice>}
-
       {missingAttempts > 0 && (
         <Notice>
           {w.t(
@@ -860,210 +796,25 @@ export function VideoWorkspace({
               className="video-player-panel"
               title={w.t("الفيديو والتحليل", "Video analysis")}
             >
-              <div className="video-matte">
-                <div
-                  ref={surface}
-                  className="video-surface"
-                  style={
-                    {
-                      "--video-aspect":
-                        video?.width && video?.height
-                          ? n(video.width) / n(video.height)
-                          : 16 / 9,
-                      aspectRatio:
-                        video?.width && video?.height
-                          ? `${video.width}/${video.height}`
-                          : "16/9",
-                    } as CSSProperties
-                  }
-                >
-                  {isOnlineSource ? (
-                    <YouTubePlayerView
-                      key={`${sid}:${video.id}`}
-                      videoId={s(video.youtube_video_id)}
-                      onController={(controller) => {
-                        onlinePlayer.current = controller;
-                        setOnlineReady(Boolean(controller));
-                      }}
-                      onTime={(ms, active) => {
-                        setTime(ms);
-                        setPlaying(active);
-                      }}
-                      onMetadata={(ms, rates) => {
-                        setOnlineRates(rates.length ? rates : [1]);
-                        if (
-                          video.duration_ms != null &&
-                          Math.abs(n(video.duration_ms) - ms) > 1000
-                        ) {
-                          setPlaybackError(
-                            w.t(
-                              "مدة المصدر تغيرت؛ راجع النسخة قبل تسجيل أحداث جديدة.",
-                              "Source duration changed; review this version before recording new events.",
-                            ),
-                          );
-                          return;
-                        }
-                        setPlaybackError("");
-                        setOnlineDuration(ms);
-                        setSegEnd(ms / 1000);
-                        if (
-                          video.duration_ms == null &&
-                          canWrite(w.role, "videos")
-                        )
-                          void a.run(() =>
-                            w.save("videos", {
-                              ...video,
-                              duration_ms: ms,
-                              status: "ready",
-                            }),
-                          );
-                      }}
-                      onPlaybackError={setPlaybackError}
-                    />
-                  ) : url ? (
-                    <video
-                      ref={player}
-                      src={url}
-                      playsInline
-                      onPlay={() => setPlaying(true)}
-                      onPause={() => setPlaying(false)}
-                      onLoadedMetadata={() => {
-                        setPlaybackError("");
-                        if (time > 0) seek(time);
-                      }}
-                      onError={() =>
-                        setPlaybackError(
-                          w.t(
-                            "تعذر تشغيل الفيديو. تحقق من الملف والترميز أو أعد ربط المصدر.",
-                            "Cannot play video. Check the file/codec or relink the source.",
-                          ),
-                        )
-                      }
-                      onTimeUpdate={(e) =>
-                        setTime(Math.round(e.currentTarget.currentTime * 1000))
-                      }
-                    />
-                  ) : isReferenceMatch(match) ? (
-                    <ReferenceBroadcast />
-                  ) : (
-                    <div className="video-empty">
-                      <BrandLockup />
-                      <p>
-                        {w.t(
-                          "اختر فيديو المباراة من جهازك. سيبقى الملف على الجهاز.",
-                          "Choose the match video from your device. The file stays on this device.",
-                        )}
-                      </p>
-                      {(video || canWrite(w.role, "videos")) && (
-                        <button type="button" className="primary" disabled={a.busy}
-                          onClick={() => fileInput.current?.click()}>
-                          {video?.local_fingerprint
-                            ? w.t("اختر نفس ملف المباراة", "Choose the same match file")
-                            : w.t("اختيار فيديو من جهازي", "Choose video from my device")}
-                        </button>
-                      )}
-                      <button
-                        onClick={(event) => {
-                          const settings = event.currentTarget
-                            .closest(".panel")
-                            ?.querySelector<HTMLDetailsElement>(
-                              ".video-settings",
-                            );
-                          if (settings) {
-                            settings.open = true;
-                            settings.querySelector("summary")?.focus();
-                          }
-                        }}
-                      >
-                        {w.t("اختيار مصدر الفيديو", "Choose video source")}
-                      </button>
-                    </div>
-                  )}
-                  {!isOnlineSource && available && !annotate && showTracking && tracking.draft && (
-                    <TrackingOverlay key={`${trackingScope}:${url}`}
-                      report={tracking.draft.report} corrections={tracking.draft.corrections}
-                      videoRef={player} timeMs={time} onSelect={selectTrack} />
-                  )}
-                  {!isOnlineSource &&
-                    annotations
-                      .filter((layer) => !annotate || layer.id !== annotationId)
-                      .map((layer) => (
-                        <DrawingEditor
-                          key={layer.id}
-                          objects={layer.objects as unknown as Drawing[]}
-                          onChange={() => {}}
-                          overlay
-                          editable={false}
-                          aspectRatio={video?.width && video?.height ? n(video.width) / n(video.height) : 16 / 9}
-                        />
-                      ))}
-                  {!isOnlineSource && annotate && (
-                    <DrawingEditor
-                      objects={annotation}
-                      onChange={setAnnotation}
-                      overlay
-                      aspectRatio={video?.width && video?.height ? n(video.width) / n(video.height) : 16 / 9}
-                    />
-                  )}
-                </div>
-              </div>
-              {video && available && events.length === 0 && (
-                <div className="video-onboarding-banner" role="status">
-                  <span>
-                    {w.t(
-                      "الفيديو جاهز! لا يوجد تحليل تلقائي أو علامات مُولّدة في هذه النسخة — ابدأ بتسجيل الأحداث (هدف / تصدي / فقد / هجمة) بالأسفل لتظهر التايملاين والتاجات والتحليلات فورًا.",
-                      "Video ready! Automatic AI tagging is not enabled in this release — start tagging events below (Goal / Save / Turnover / Possession) to populate the timeline, tags, and analytics immediately.",
-                    )}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const dock = surface.current?.closest(".workbench-video-column")?.querySelector(".quick-tag-dock");
-                      dock?.scrollIntoView({ behavior: "smooth", block: "center" });
-                    }}
-                  >
-                    {w.t("ابدأ الوسم الآن", "Start tagging")}
-                  </button>
-                </div>
-              )}
-              {video && (r2Uploading || r2Error || video.status === "uploading") && (
-                <div className="r2-upload-status" role="status" aria-live="polite">
-                  {r2Uploading && (
-                    <div className="r2-progress-wrap">
-                      <span>{w.t(`جارٍ رفع الفيديو إلى R2… ${r2Progress ?? 0}%`, `Uploading video to R2… ${r2Progress ?? 0}%`)}</span>
-                      <progress max={100} value={r2Progress ?? 0} />
-                    </div>
-                  )}
-                  {!r2Uploading && video.status === "uploading" && (
-                    <div className="toolbar">
-                      <span>
-                        {w.t(
-                          "يوجد حجز رفع سابق غير مكتمل لهذا الفيديو وقد يستهلك المساحة.",
-                          "An unfinished upload reservation is active for this video and may consume quota.",
-                        )}
-                      </span>
-                      <button
-                        type="button"
-                        disabled={!w.online || a.busy}
-                        onClick={() =>
-                          void a.run(async () => {
-                            setR2Error("");
-                            await cancelR2Upload(video.id);
-                            await w.reload();
-                          })
-                        }
-                      >
-                        {w.t("تحرير حجز الرفع", "Release upload reservation")}
-                      </button>
-                    </div>
-                  )}
-                  {r2Error && <p className="notice" role="alert">{r2Error}</p>}
-                </div>
-              )}
+              <VideoSurface
+                playback={playback}
+                draft={draft}
+                video={video}
+                url={url}
+                sid={sid}
+                match={match}
+                surface={surface}
+                setSegEnd={setSegEnd}
+                annotations={annotations}
+                showTracking={showTracking}
+                tracking={tracking}
+                trackingScope={trackingScope}
+                selectTrack={selectTrack}
+                action={a}
+              />
               <VideoTransport
                 settings={
                   <VideoSourceSettings
-                    fileInputRef={fileInput}
                     layoutControls={layoutControls}
                     isLinked={Boolean(url)}
                     isReference={isReferenceMatch(match)}
@@ -1100,234 +851,24 @@ export function VideoWorkspace({
                   else if (player.current) player.current.playbackRate = rate;
                 }}
               />
-              <details
-                className="video-advanced-tools"
-                open={annotate || undefined}
-              >
-                <summary>
-                  {w.t(
-                    "الرسم والمقاطع ومشاركة المصدر",
-                    "Drawing, clips & source sharing",
-                  )}
-                </summary>
-                <div className="toolbar">
-                  {video?.r2_object_key && (
-                    <button
-                      onClick={() =>
-                        void a.run(async () => {
-                          const response = await fetch("/api/r2/sign-read", {
-                            method: "POST",
-                            headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({ video_id: video.id }),
-                          });
-                          const data = await response.json();
-                          if (!response.ok) throw new Error(data.error);
-                          setUrl(data.url);
-                        })
-                      }
-                    >
-                      {w.t("تشغيل المصدر المشترك", "Play shared source")}
-                    </button>
-                  )}
-                  <button
-                    disabled={
-                      !sourceFile ||
-                      !video ||
-                      !w.online ||
-                      r2Uploading ||
-                      (video.storage_mode === "r2" && video.status === "ready")
-                    }
-                    onClick={() =>
-                      void a.run(async () => {
-                        if (!video || !sourceFile)
-                          throw new Error(w.t("أعد ربط ملف الفيديو أولًا", "Relink video file first"));
-                        setR2Uploading(true);
-                        setR2Progress(0);
-                        setR2Error("");
-                        try {
-                          await uploadVideoToR2({
-                            videoId: video.id,
-                            file: sourceFile,
-                            flush: w.flush,
-                            isVideoStillPending: () =>
-                              w.pending.some((op) => op.table === "videos" && op.row.id === video.id),
-                            onProgress: (p) => setR2Progress(p.percent),
-                          });
-                          await w.reload();
-                        } catch (err) {
-                          setR2Error(err instanceof Error ? err.message : String(err));
-                          throw err;
-                        } finally {
-                          setR2Uploading(false);
-                          setR2Progress(null);
-                        }
-                      })
-                    }
-                  >
-                    {r2Uploading
-                      ? w.t(`جارٍ الرفع… ${r2Progress ?? 0}%`, `Uploading… ${r2Progress ?? 0}%`)
-                      : video?.storage_mode === "r2" &&
-                          video?.status === "ready"
-                        ? w.t("تمت المشاركة على R2", "Shared on R2")
-                        : w.t("مشاركة الفيديو عبر R2", "Share video through R2")}
-                  </button>
-                  {video && canWrite(w.role, "videos") && (
-                    <>
-                      <button
-                        type="button"
-                        disabled={a.busy || r2Uploading}
-                        onClick={() => newFileInput.current?.click()}
-                      >
-                        {w.t("إضافة فيديو آخر", "Add another video")}
-                      </button>
-                      <input
-                        ref={newFileInput}
-                        type="file"
-                        accept="video/*"
-                        hidden
-                        onChange={(event) => {
-                          const file = event.target.files?.[0];
-                          event.target.value = "";
-                          if (file) {
-                            setR2Error("");
-                            void a.run(() => attach(file, true));
-                          }
-                        }}
-                      />
-                    </>
-                  )}
-                  <b>
-                    {formatTime(time)} / {formatTime(duration)}
-                  </b>
-                  <span>
-                    {clock
-                      ? `${w.t("الشوط", "Period")} ${clock.period} · ${formatTime(clock.clockMs)}`
-                      : w.t(
-                          "ساعة المباراة غير معايرة",
-                          "Match clock not calibrated",
-                        )}
-                  </span>
-                  <button
-                    disabled={
-                      isOnlineSource ||
-                      !available ||
-                      !canWrite(w.role, "video_annotations") ||
-                      a.busy
-                    }
-                    onClick={() => {
-                      pause();
-                      setAnnotate(!annotate);
-                      setAnnotationSnapshot(null);
-                      setAnnotationId("");
-                      setAnnotationStart(time / 1000);
-                      setAnnotationEnd(Math.min(duration, time + 5000) / 1000);
-                    }}
-                  >
-                    {w.t("رسم على الفيديو", "Telestration")}
-                  </button>
-                  {annotate && (
-                    <>
-                      <label>
-                        {w.t("يظهر من / ثانية", "Visible from / sec")}
-                        <input
-                          type="number"
-                          min="0"
-                          step=".1"
-                          value={annotationStart}
-                          onChange={(e) =>
-                            setAnnotationStart(Number(e.target.value))
-                          }
-                        />
-                      </label>
-                      <label>
-                        {w.t("يظهر حتى / ثانية", "Visible until / sec")}
-                        <input
-                          type="number"
-                          min="0"
-                          step=".1"
-                          max={duration / 1000}
-                          value={annotationEnd}
-                          onChange={(e) =>
-                            setAnnotationEnd(Number(e.target.value))
-                          }
-                        />
-                      </label>
-                      <button
-                        disabled={
-                          a.busy ||
-                          !available ||
-                          !canWrite(w.role, "video_annotations") ||
-                          !Number.isFinite(annotationStart) ||
-                          !Number.isFinite(annotationEnd) ||
-                          annotationStart < 0 ||
-                          annotationEnd <= annotationStart ||
-                          annotationEnd * 1000 > duration
-                        }
-                        onClick={() =>
-                          void a.run(async () => {
-                            if (!video || !sid)
-                              throw new Error("Attach source");
-                            await w.save("video_annotations", {
-                              ...annotationSnapshot,
-                              id: annotationId || undefined,
-                              video_id: video.id,
-                              analysis_session_id: sid,
-                              start_ms: Math.round(annotationStart * 1000),
-                              end_ms: Math.round(annotationEnd * 1000),
-                              pause_on_entry: annotationSnapshot
-                                ? Boolean(annotationSnapshot.pause_on_entry)
-                                : true,
-                              objects: annotation,
-                            });
-                            setAnnotate(false);
-                            setAnnotationId("");
-                            setAnnotation([]);
-                          })
-                        }
-                      >
-                        {w.t("حفظ الرسم", "Save drawing")}
-                      </button>
-                    </>
-                  )}
-                </div>
-                <div className="toolbar">
-                  <button
-                    disabled={!eventHistory.counts.undo || a.busy}
-                    onClick={() => void a.run(() => eventHistory.step("undo"))}
-                  >
-                    {w.t("تراجع", "Undo")}
-                  </button>
-                  <button
-                    disabled={!eventHistory.counts.redo || a.busy}
-                    onClick={() => void a.run(() => eventHistory.step("redo"))}
-                  >
-                    {w.t("إعادة", "Redo")}
-                  </button>
-                  <button onClick={() => void a.run(() => clip())}>
-                    {w.t("إنشاء مقطع", "Create clip")}
-                  </button>
-                  <label>
-                    {w.t("قبل / ثانية", "Pre / seconds")}
-                    <input
-                      type="number"
-                      min="0"
-                      max="60"
-                      value={pre}
-                      onChange={(e) => setPre(Number(e.target.value))}
-                    />
-                  </label>
-                  <label>
-                    {w.t("بعد / ثانية", "Post / seconds")}
-                    <input
-                      type="number"
-                      min="1"
-                      max="60"
-                      value={post}
-                      onChange={(e) => setPost(Number(e.target.value))}
-                    />
-                  </label>
-                </div>
-              </details>
+              <VideoAdvancedTools
+                draft={draft}
+                form={form}
+                video={video}
+                sourceFile={sourceFile}
+                sid={sid}
+                time={time}
+                duration={duration}
+                clock={clock}
+                isOnlineSource={isOnlineSource}
+                available={available}
+                pause={pause}
+                setUrl={setUrl}
+                action={a}
+                eventHistory={eventHistory}
+                clip={() => clip()}
+                onNewFile={(file) => void a.run(() => attach(file, true))}
+              />
               <AnalysisTimeline
                 events={filtered}
                 shots={shots}
@@ -1380,6 +921,16 @@ export function VideoWorkspace({
                 action={a}
               />
             </Panel>
+            {video && available && events.length === 0 && (
+              <div className="video-onboarding-banner" role="status">
+                <span>
+                  {w.t(
+                    "الفيديو جاهز! لا يوجد تحليل تلقائي للأهداف في هذه النسخة — ابدأ بالوسم السريع بالأسفل أو جرّب المسح السريع في تبويب «التحليل التلقائي».",
+                    "Video ready! Automatic goal AI is not enabled — tag events below or run the free local quick-scan in the Automatic analysis tab.",
+                  )}
+                </span>
+              </div>
+            )}
             {tagToast && (
               <div className="sesen-tag-toast" role="status" aria-live="polite">
                 {tagToast}
@@ -1580,7 +1131,11 @@ export function VideoWorkspace({
       </Tabs.List>
       {tab === "analytics" && (
         <MatchDashboard
-          teamId={intelligenceTeam}
+          teamId={
+            teams.some((t) => t.id === focusTeam)
+              ? focusTeam
+              : teams[1]?.id || teams[0]?.id || ""
+          }
           events={filtered}
           shots={shots}
           possessions={
@@ -1593,453 +1148,27 @@ export function VideoWorkspace({
           onEvidence={showEvidence}
         />
       )}
-      <details className="event-editor" open={editorOpen || Boolean(editId)}>
-        <summary
-          onClick={(e) => {
-            e.preventDefault();
-            setEditorOpen(!editorOpen);
-          }}
-        >
-          {w.t(
-            "تفاصيل التسجيل · الفريق والمشاركون والسياق",
-            "Tagging details · team, participants & context",
-          )}
-        </summary>
-        <fieldset disabled={!canWrite(w.role, "events") || a.busy}>
-          <Panel
-            title={
-              editId
-                ? w.t("تعديل الحدث", "Edit event")
-                : w.t("تسجيل سريع", "Quick tag")
-            }
-          >
-            <SelectRow
-              label={w.t("قالب التسجيل", "Tagging template")}
-              rows={w.list("tagging_templates")}
-              value={templateId}
-              onChange={setTemplate}
-            />
-            <div className="toolbar">
-              {(
-                (w.list("tagging_templates").find((r) => r.id === templateId)
-                  ?.buttons ?? []) as {
-                  label: string;
-                  key?: string;
-                  event_type: string;
-                  pre_seconds: number;
-                  post_seconds: number;
-                }[]
-              ).map((button, i) => (
-                <button
-                  type="button"
-                  key={i}
-                  title={
-                    button.key
-                      ? `${button.label} (${button.key.toUpperCase()})`
-                      : button.label
-                  }
-                  onClick={() => {
-                    setEventType(button.event_type);
-                    setPre(button.pre_seconds);
-                    setPost(button.post_seconds);
-                  }}
-                >
-                  {button.label}
-                </button>
-              ))}
-            </div>
-            <form
-              className="editor"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void a.run(record);
-              }}
-            >
-              <div className="form-grid">
-                <SelectRow
-                  label={w.t("الفريق", "Team")}
-                  rows={teams}
-                  value={team}
-                  onChange={(v) => {
-                    setTeam(v);
-                    setActor("");
-                    setKeeper("");
-                  }}
-                />
-                <SelectRow
-                  label={w.t("اللاعب", "Player")}
-                  rows={players}
-                  value={actor}
-                  onChange={setActor}
-                />
-                <label>
-                  {w.t("الحدث", "Event")}
-                  <select
-                    value={eventType}
-                    onChange={(e) => setEventType(e.target.value)}
-                  >
-                    {[
-                      "shot",
-                      "assist",
-                      "turnover",
-                      "steal",
-                      "block",
-                      "duel",
-                      "seven_meter_won",
-                      "two_minute_penalty",
-                      "offensive_foul",
-                      "defensive_foul",
-                      "timeout",
-                    ].map((v) => (
-                      <option key={v} value={v}>
-                        {analysisLabel(v, w.lang)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  {w.t("المرحلة", "Phase")}
-                  <select
-                    value={phase}
-                    onChange={(e) => setPhase(e.target.value)}
-                  >
-                    {[
-                      "other",
-                      "positional_attack",
-                      "fast_break",
-                      "second_wave",
-                      "transition_defense",
-                      "set_defense",
-                      "seven_vs_six",
-                      "empty_goal",
-                      "power_play",
-                      "short_handed",
-                    ].map((v) => (
-                      <option key={v} value={v}>
-                        {analysisLabel(v, w.lang)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                {eventType !== "shot" && (
-                  <fieldset className="event-court-editor">
-                    <legend>
-                      {w.t("موقع الحدث على الملعب", "Event court position")}
-                    </legend>
-                    <Court
-                      onClick={(x, y) => {
-                        setEventX(x.toFixed(3));
-                        setEventY(y.toFixed(3));
-                      }}
-                    >
-                      {eventX !== "" && eventY !== "" && (
-                        <circle
-                          cx={Number(eventX) * 1000}
-                          cy={Number(eventY) * 500}
-                          r="18"
-                          fill={brand.colors.cyan}
-                        />
-                      )}
-                    </Court>
-                    <label>
-                      {w.t(
-                        "الإحداثي الأفقي للحدث",
-                        "Event horizontal coordinate",
-                      )}
-                      <input
-                        type="number"
-                        min="0"
-                        max="1"
-                        step=".001"
-                        value={eventX}
-                        onChange={(e) => setEventX(e.target.value)}
-                      />
-                    </label>
-                    <label>
-                      {w.t(
-                        "الإحداثي الرأسي للحدث",
-                        "Event vertical coordinate",
-                      )}
-                      <input
-                        type="number"
-                        min="0"
-                        max="1"
-                        step=".001"
-                        value={eventY}
-                        onChange={(e) => setEventY(e.target.value)}
-                      />
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEventX("");
-                        setEventY("");
-                      }}
-                    >
-                      {w.t("مسح الموقع", "Clear position")}
-                    </button>
-                    <small>
-                      {w.t(
-                        "اختياري · اضغط الملعب أو أدخل الإحداثيين. يُمسح الموقع بعد التسجيل.",
-                        "Optional · click the court or enter both coordinates. Position clears after recording.",
-                      )}
-                    </small>
-                  </fieldset>
-                )}
-                {eventType === "shot" && (
-                  <>
-                    <label>
-                      {w.t("النتيجة", "Result")}
-                      <select
-                        value={result}
-                        onChange={(e) => setResult(e.target.value)}
-                      >
-                        {["goal", "save", "miss", "blocked", "unknown"].map(
-                          (v) => (
-                            <option key={v} value={v}>
-                              {analysisLabel(v, w.lang)}
-                            </option>
-                          ),
-                        )}
-                      </select>
-                    </label>
-                    <SelectRow
-                      label={w.t("الحارس", "Goalkeeper")}
-                      rows={keepers}
-                      value={keeper}
-                      onChange={setKeeper}
-                    />
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={empty}
-                        onChange={(e) => setEmpty(e.target.checked)}
-                      />
-                      {w.t("مرمى خالٍ", "Empty goal")}
-                    </label>
-                    <SelectRow
-                      label={w.t("نوع التصويب", "Shot type")}
-                      rows={w
-                        .list("tactical_terms")
-                        .filter((r) => r.category === "shot_type")
-                        .map((r) => ({
-                          ...r,
-                          title: s(w.lang === "ar" ? r.label_ar : r.label_en),
-                        }))}
-                      value={shotType}
-                      onChange={setShotType}
-                    />
-                    <label>
-                      {w.t("المسافة / متر", "Distance / m")}
-                      <input
-                        type="number"
-                        min="0"
-                        step=".1"
-                        value={distance}
-                        onChange={(e) => setDistance(e.target.value)}
-                      />
-                    </label>
-                    <label>
-                      {w.t("الكرة المرتدة", "Rebound")}
-                      <select
-                        value={rebound}
-                        onChange={(e) => setRebound(e.target.value)}
-                      >
-                        {[
-                          "unknown",
-                          "attacking_team",
-                          "defending_team",
-                          "out",
-                        ].map((v) => (
-                          <option key={v} value={v}>
-                            {analysisLabel(v, w.lang)}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={fastBreak}
-                        onChange={(e) => setFastBreak(e.target.checked)}
-                      />
-                      {w.t("بدأ هجومًا سريعًا", "Started fast break")}
-                    </label>
-                    <label>
-                      {w.t("المنطقة", "Zone")}
-                      <select
-                        value={zone}
-                        onChange={(e) => setZone(e.target.value)}
-                      >
-                        {[
-                          "unknown",
-                          "lw",
-                          "left_half",
-                          "center",
-                          "right_half",
-                          "rw",
-                          "pivot_left",
-                          "pivot_center",
-                          "pivot_right",
-                          "seven_meter",
-                          "nine_meter_left",
-                          "nine_meter_center",
-                          "nine_meter_right",
-                        ].map((v) => (
-                          <option key={v} value={v}>
-                            {analysisLabel(v, w.lang)}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  </>
-                )}
-                {eventType !== "shot" && (
-                  <label>
-                    {w.t("نتيجة الإجراء", "Action outcome")}
-                    <select
-                      value={outcome}
-                      onChange={(e) => setOutcome(e.target.value)}
-                    >
-                      {["success", "failure", "neutral", "unknown"].map((v) => (
-                        <option key={v} value={v}>
-                          {analysisLabel(v, w.lang)}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                )}
-                <label>
-                  {w.t("أهداف الفريق وقت التسجيل", "Team score at observation")}
-                  <input
-                    type="number"
-                    min="0"
-                    max="32767"
-                    value={scoreFor}
-                    onChange={(e) => setScoreFor(e.target.value)}
-                  />
-                </label>
-                <label>
-                  {w.t(
-                    "أهداف الخصم وقت التسجيل",
-                    "Opponent score at observation",
-                  )}
-                  <input
-                    type="number"
-                    min="0"
-                    max="32767"
-                    value={scoreAgainst}
-                    onChange={(e) => setScoreAgainst(e.target.value)}
-                  />
-                </label>
-                <label>
-                  {w.t("عدد لاعبينا", "Our court players")}
-                  <input
-                    type="number"
-                    min="0"
-                    max="7"
-                    value={numericalFor}
-                    onChange={(e) => setNumericalFor(Number(e.target.value))}
-                  />
-                </label>
-                <label>
-                  {w.t("عدد الخصم", "Opponent court players")}
-                  <input
-                    type="number"
-                    min="0"
-                    max="7"
-                    value={numericalAgainst}
-                    onChange={(e) =>
-                      setNumericalAgainst(Number(e.target.value))
-                    }
-                  />
-                </label>
-              </div>
-              <label>
-                {w.t("ملاحظة", "Note")}
-                <textarea
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                />
-              </label>
-              <button
-                className="primary"
-                disabled={a.busy || !sid || w.role === "viewer"}
-              >
-                {w.t("حفظ الحدث [T]", "Save event [T]")}
-              </button>
-            </form>
-            <details>
-              <summary>{w.t("تكتيكات الهجمة", "Possession tactics")}</summary>
-              {w
-                .list("tactical_terms")
-                .filter((r) => !r.archived && r.category !== "shot_type")
-                .map((r) => (
-                  <label className="term" key={r.id}>
-                    <input
-                      type="checkbox"
-                      checked={terms.includes(r.id)}
-                      onChange={(e) =>
-                        setTerms((v) =>
-                          e.target.checked
-                            ? [...v, r.id]
-                            : v.filter((id) => id !== r.id),
-                        )
-                      }
-                    />
-                    {s(w.lang === "ar" ? r.label_ar : r.label_en)}{" "}
-                    <small>{s(r.category)}</small>
-                  </label>
-                ))}
-            </details>
-            <div className="toolbar">
-              <button
-                disabled={!sid}
-                onClick={() => void a.run(startPossession)}
-              >
-                {w.t("بدء هجمة", "Start possession")}
-              </button>
-              <button
-                disabled={!open}
-                onClick={() => void a.run(endPossession)}
-              >
-                {w.t("إنهاء هجمة", "End possession")}
-              </button>
-            </div>
-            <small>
-              {w.t(
-                "مسافة: تشغيل/إيقاف · الأسهم: ٥ ثوان · Ctrl+Z/Y",
-                "Space: play/pause · arrows: 5s · Ctrl+Z/Y",
-              )}
-            </small>
-          </Panel>
-          {editId && (
-            <button
-              onClick={() => {
-                setEdit("");
-                setEditSnapshot(null);
-                setEditorOpen(false);
-              }}
-            >
-              {w.t("إنهاء تحرير الحدث", "Finish editing event")}
-            </button>
-          )}
-        </fieldset>
-      </details>
+      <EventEditor
+        form={form}
+        editId={editId}
+        editorOpen={editorOpen}
+        onToggle={() => setEditorOpen(!editorOpen)}
+        onFinishEdit={() => {
+          setEdit("");
+          setEditSnapshot(null);
+          setEditorOpen(false);
+        }}
+        teams={teams}
+        players={players}
+        keepers={keepers}
+        sid={sid}
+        possessionOpen={Boolean(open)}
+        action={a}
+        record={record}
+        startPossession={startPossession}
+        endPossession={endPossession}
+      />
       <Tabs.Content value="clips" forceMount hidden={tab !== "clips"}>
-        {match && session?.is_primary && <Panel title={w.t("لحظات الدكة","Bench moments")}>
-          {w.list("bench_marks").filter(m=>m.match_id===matchId).map(m=><article key={m.id}>
-            <strong>
-              {w.t("شوط", "Period")} {s(m.period)} · {m.clock_known === false
-                ? w.t("وقت اللعب غير محدد", "Match clock unknown")
-                : formatTime(n(m.clock_ms))}
-            </strong>
-            {m.captured_at && <small> · {new Date(s(m.captured_at)).toLocaleTimeString(w.lang)}</small>}
-            <BenchEvidence mark={m} match={match} session={session}
-              captureTime={available ? captureTime : undefined}
-              onSeek={(ms) => { pause(); seek(ms); }} />
-          </article>)}
-        </Panel>}
         {video && sid ? <CoachClips key={trackingScope}
           scope={{ organizationId: w.org, matchId, sessionId: sid, videoId: video.id }}
           timeMs={time} isAvailable={available} captureTime={captureTime}
@@ -2210,28 +1339,6 @@ export function VideoWorkspace({
               isAvailable={available && !isOnlineSource}
               isCanClip={canWrite(w.role, "clips") && !a.busy && !isOnlineSource}
               onOpen={(candidate) => { pause(); seek(candidate.video_start_ms); }}
-              benchChoices={(candidate)=>{
-                if(candidate.kind!=="score_change_candidate"||!match||!session?.is_primary) return [];
-                return w.list("bench_marks").filter(m=>{
-                  const aligned=alignedBenchMark(m,match,session,video,segments);
-                  return benchResult(m)==="goal"&&!m.clip_id&&aligned!==null
-                    && aligned.at>=candidate.video_start_ms-15000&&aligned.at<=candidate.video_end_ms+3000;
-                });
-              }}
-              onLinkBench={async(candidate,mark)=>{
-                if(!match||!session?.is_primary||!canWrite(w.role,"bench_marks")) throw new Error("Primary match required");
-                const aligned=alignedBenchMark(mark,match,session,video,segments);
-                if(!aligned||mark.clip_id||benchResult(mark)!=="goal"||candidate.kind!=="score_change_candidate"
-                  ||aligned.at<candidate.video_start_ms-15000||aligned.at>candidate.video_end_ms+3000) throw new Error("Review the bench alignment");
-                const id=await proposalClipId(w.org,sid,video.id,candidate.id);
-                if(w.list("bench_marks").some(m=>m.clip_id===id&&m.id!==mark.id)) throw new Error("Proposal already linked");
-                const exists=w.list("clips").find(c=>c.id===id);
-                if(!exists) await w.save("clips",{id,video_id:video.id,match_id:matchId,
-                  title:w.t("هدف من مراجعة الدكة","Reviewed bench goal"),start_ms:Math.max(0,Math.min(aligned.start,candidate.video_start_ms)),end_ms:Math.min(n(video.duration_ms),Math.max(aligned.end,candidate.video_end_ms))});
-                if(mark.event_id&&!w.list("evidence_links").some(e=>e.event_id===mark.event_id&&e.clip_id===id))
-                  await w.save("evidence_links",{event_id:mark.event_id,clip_id:id});
-                await w.save("bench_marks",{...mark,clip_id:id});
-              }}
               onClip={async (candidate) => {
                 if (!canWrite(w.role, "clips") || !session || !match || video.organization_id !== w.org || session.video_id !== video.id)
                   throw new Error("Clip scope or permission unavailable");
