@@ -6,6 +6,11 @@ import { DrawingEditor } from "./drawing";
 import { Entities } from "./entities";
 import { s, n, type Drawing, type Row } from "@/types/workspace";
 import { brand } from "@/lib/brand";
+import {
+  formations,
+  formationDrawings,
+  mirrorDrawing,
+} from "@/features/tactics/formations";
 export function Tactics() {
   const w = useWorkspace();
   return (
@@ -32,7 +37,8 @@ export function TacticBoard({
   const [frameId, setFrame] = useState(""),
     [objects, setObjects] = useState<Drawing[]>([]),
     [duration, setDuration] = useState(1000),
-    [playing, setPlaying] = useState(false);
+    [playing, setPlaying] = useState(false),
+    [speed, setSpeed] = useState(1);
   const raf = useRef(0);
   const autosave = useRef<ReturnType<typeof setTimeout> | null>(null);
   const snapshot = useRef<{ fid: string; identities: Row[]; states: Row[] }>({
@@ -145,49 +151,79 @@ export function TacticBoard({
     setFrame(created.id);
     setObjects(currentObjects);
   }
+  async function preset(template: (typeof formations)[number]) {
+    if (objects.length)
+      throw new Error("Create an empty frame for a formation");
+    const drawings = formationDrawings(template);
+    if (actual) {
+      await persist(actual, drawings);
+      setObjects(drawings);
+      return;
+    }
+    const fid = crypto.randomUUID();
+    pendingFrame.current = { id: fid, objects: drawings };
+    await w.save("tactic_frames", {
+      id: fid,
+      document_id: id,
+      position: 0,
+      title: template.id,
+    });
+    await persist(fid, drawings);
+    pendingFrame.current = null;
+    setFrame(fid);
+    setObjects(drawings);
+  }
   function play() {
     if (!frame) return;
-    const next = frames.find((f) => n(f.position) > n(frame.position));
-    if (!next) return;
-    const from = frameObjects(actual),
-      to = frameObjects(next.id),
-      animation = w
-        .list("tactic_animations")
-        .find((r) => r.from_frame_id === actual && r.to_frame_id === next.id),
-      ms = n(animation?.duration_ms) || duration;
-    let start: number | null = null;
+    const startIndex = frames.findIndex((f) => f.id === frame.id);
+    if (startIndex < 0 || startIndex >= frames.length - 1) return;
     setPlaying(true);
-    const tick = (now: number) => {
-      start ??= now;
-      let fraction = Math.min(1, (now - start) / ms);
-      if (animation?.easing === "ease_in_out")
-        fraction = fraction * fraction * (3 - 2 * fraction);
-      setObjects(
-        from.map((o) => {
-          const dest = to.find((d) => d.id === o.id);
-          return dest
-            ? {
-                ...o,
-                x: o.x + (dest.x - o.x) * fraction,
-                y: o.y + (dest.y - o.y) * fraction,
-                x2:
-                  (o.x2 ?? o.x) +
-                  ((dest.x2 ?? dest.x) - (o.x2 ?? o.x)) * fraction,
-                y2:
-                  (o.y2 ?? o.y) +
-                  ((dest.y2 ?? dest.y) - (o.y2 ?? o.y)) * fraction,
-              }
-            : o;
-        }),
-      );
-      if (now - start < ms) raf.current = requestAnimationFrame(tick);
-      else {
-        setFrame(next.id);
-        setObjects(to);
-        setPlaying(false);
-      }
-    };
-    raf.current = requestAnimationFrame(tick);
+    function transition(index: number) {
+      const current = frames[index]!,
+        next = frames[index + 1]!;
+      const from = frameObjects(current.id),
+        to = frameObjects(next.id),
+        animation = w
+          .list("tactic_animations")
+          .find(
+            (r) => r.from_frame_id === current.id && r.to_frame_id === next.id,
+          ),
+        ms = (n(animation?.duration_ms) || duration) / speed;
+      let start: number | null = null;
+      const tick = (now: number) => {
+        start ??= now;
+        let fraction = Math.min(1, (now - start) / ms);
+        if (animation?.easing === "ease_in_out")
+          fraction = fraction * fraction * (3 - 2 * fraction);
+        setObjects(
+          from.map((o) => {
+            const dest = to.find((d) => d.id === o.id);
+            return dest
+              ? {
+                  ...o,
+                  x: o.x + (dest.x - o.x) * fraction,
+                  y: o.y + (dest.y - o.y) * fraction,
+                  x2:
+                    (o.x2 ?? o.x) +
+                    ((dest.x2 ?? dest.x) - (o.x2 ?? o.x)) * fraction,
+                  y2:
+                    (o.y2 ?? o.y) +
+                    ((dest.y2 ?? dest.y) - (o.y2 ?? o.y)) * fraction,
+                }
+              : o;
+          }),
+        );
+        if (now - start < ms) raf.current = requestAnimationFrame(tick);
+        else {
+          setFrame(next.id);
+          setObjects(to);
+          if (index + 1 < frames.length - 1) transition(index + 1);
+          else setPlaying(false);
+        }
+      };
+      raf.current = requestAnimationFrame(tick);
+    }
+    transition(startIndex);
   }
   if (!doc)
     return <Notice>{w.t("التكتيك غير موجود", "Tactic not found")}</Notice>;
@@ -198,20 +234,67 @@ export function TacticBoard({
           <button
             className={f.id === actual ? "active" : ""}
             key={f.id}
+            disabled={playing || a.busy}
             onClick={() => setFrame(f.id)}
           >
             {rowLabel(f)}
           </button>
         ))}
         {editable && (
-          <button onClick={() => void a.run(addFrame)}>
+          <button
+            disabled={playing || a.busy}
+            onClick={() => void a.run(addFrame)}
+          >
             {w.t("إطار جديد / نسخ الحالي", "New frame / copy current")}
           </button>
         )}
-        <button disabled={playing} onClick={play}>
+        <button
+          disabled={
+            playing || a.busy || !frame || frame.id === frames.at(-1)?.id
+          }
+          onClick={play}
+        >
           {w.t("تشغيل الحركة", "Play animation")}
         </button>
+        <label>
+          {w.t("سرعة العرض", "Playback speed")}
+          <select
+            disabled={playing}
+            value={speed}
+            onChange={(e) => setSpeed(Number(e.target.value))}
+          >
+            <option value={0.5}>0.5×</option>
+            <option value={1}>1×</option>
+            <option value={2}>2×</option>
+          </select>
+        </label>
       </div>
+      {editable && w.role !== "viewer" && (
+        <div className="toolbar">
+          {formations.map((f) => (
+            <button
+              key={f.id}
+              disabled={playing || a.busy || objects.length > 0}
+              onClick={() => void a.run(() => preset(f))}
+            >
+              {w.t(f.ar, f.en)}
+            </button>
+          ))}
+          <button
+            disabled={playing || a.busy || !actual || !objects.length}
+            onClick={() =>
+              void a.run(async () => {
+                if (autosave.current) clearTimeout(autosave.current);
+                const mirror = mirrorDrawing(objects);
+                await persist(actual, mirror);
+                setObjects(mirror);
+              })
+            }
+          >
+            {w.t("اعكس اتجاه الملعب", "Mirror court")}
+          </button>
+        </div>
+      )}
       {a.error && <Notice>{a.error}</Notice>}
       <DrawingEditor
         objects={objects}

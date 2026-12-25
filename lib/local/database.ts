@@ -14,7 +14,7 @@ export type Operation = {
   row: Row;
   expected: number;
   remove: boolean;
-  rpc?: "record_substitution";
+  rpc?: "record_substitution" | "close_period_intervals";
   error?: string;
   conflict?: Row | null;
 };

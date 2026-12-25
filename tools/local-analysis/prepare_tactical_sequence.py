@@ -180,7 +180,7 @@ class CameraPreparation:
         return {**quality, 'anchor_frame_index': self.anchor}, self.matrix, self.polygon
 
 
-def prepare(tracking_path, video, output, seeds_path=None, team_a='red', team_b='white'):
+def prepare(tracking_path, video, output, seeds_path=None, team_a='red', team_b='white', court_profile=False):
     if team_a == team_b or team_a not in ('red', 'white', 'green', 'cyan') or team_b not in ('red', 'white', 'green', 'cyan'):
         raise ValueError('Two different supported kit colours are required')
     tracking_path, video, output = Path(tracking_path), Path(video), Path(output)
@@ -208,6 +208,12 @@ def prepare(tracking_path, video, output, seeds_path=None, team_a='red', team_b=
         image_path = output/f'frame-{i:04d}.jpg'
         digest = hashlib.sha256(image_path.read_bytes()).hexdigest()
         image = Image.open(image_path).convert('RGB')
+        court_candidate = None
+        if court_profile:
+            from handball_court import detect_court
+            boxes = [[p['box'][0]*image.width,p['box'][1]*image.height,
+                p['box'][2]*image.width,p['box'][3]*image.height] for p in original['persons']]
+            court_candidate = detect_court(np.asarray(image)[:, :, ::-1].copy(), boxes)
         seed = seeds.get(i)
         if seed and digest != seed['image_sha256']:
             raise ValueError('Seed belongs to a different decoded frame')
@@ -222,6 +228,8 @@ def prepare(tracking_path, video, output, seeds_path=None, team_a='red', team_b=
             people.append({'track_id': person['track_id'], 'colour': colour, 'court_point': point})
         frames.append({'frame_index': i, 'video_ms': original['video_ms'], 'scene': original['scene'], 'image': image_path.name,
             'image_sha256': digest, 'calibration': quality, 'persons': people})
+        if court_profile:
+            frames[-1]['court_candidate'] = court_candidate
         if i % 50 == 0:
             print(json.dumps({'frame': i, 'calibrated': quality['state'] != 'unavailable'}), flush=True)
     after = video.stat()
@@ -244,5 +252,6 @@ if __name__ == '__main__':
     parser.add_argument('--tracking', required=True); parser.add_argument('--video', required=True)
     parser.add_argument('--out', required=True); parser.add_argument('--seeds')
     parser.add_argument('--team-a', default='red'); parser.add_argument('--team-b', default='white')
+    parser.add_argument('--court-profile', action='store_true', help='Experimental blue/orange image regions; does not calibrate metric positions')
     args = parser.parse_args()
-    prepare(args.tracking, args.video, args.out, args.seeds, args.team_a, args.team_b)
+    prepare(args.tracking, args.video, args.out, args.seeds, args.team_a, args.team_b, args.court_profile)

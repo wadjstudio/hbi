@@ -1,0 +1,314 @@
+.matches {
+  display: grid;
+  gap: 0.5rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.match,
+.empty {
+  padding: 1rem clamp(1rem, 3vw, 2rem);
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--surface-1);
+}
+.match {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.matches li:first-child .match {
+  border-inline-start: 3px solid #22d3ce;
+  background: linear-gradient(135deg, #103031, var(--surface-1) 75%);
+}
+.match h2,
+.empty h2 {
+  margin: 0.25rem 0;
+  font-size: 1.2rem;
+}
+.match small,
+.match span,
+.empty p {
+  color: var(--text-secondary);
+}
+.match b {
+  color: #6de3df;
+  flex-shrink: 0;
+}
+.match:hover,
+.example summary:hover {
+  background-color: var(--surface-2);
+}
+.match:focus-visible,
+.example summary:focus-visible {
+  outline: 2px solid #6de3df;
+  outline-offset: 2px;
+}
+.empty {
+  display: grid;
+  justify-items: start;
+  gap: 0.65rem;
+}
+.example summary {
+  cursor: pointer;
+  padding: 0.85rem 0.25rem;
+  min-height: 44px;
+}
+
+.coachHeading {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  margin-block: 0.6rem 1rem;
+}
+.coachHeading h1 {
+  margin: 0;
+  font-size: clamp(1.45rem, 3vw, 2.25rem);
+}
+.coachHeading small,
+.kicker {
+  color: #9abec1;
+}
+.coachHeading :global(.team-monogram) {
+  display: grid;
+  place-items: center;
+  width: 58px;
+  height: 64px;
+  flex: none;
+}
+.coachHeading select {
+  margin-inline-start: auto;
+  max-width: 42%;
+}
+.nextMatch {
+  display: grid;
+  gap: 0.85rem;
+  padding: clamp(1rem, 3vw, 1.65rem);
+  border: 1px solid #337b7b;
+  border-radius: 1rem;
+  background: radial-gradient(
+    ellipse at 50% 0%,
+    #164248 0%,
+    #0d2028 48%,
+    #0b171d 100%
+  );
+  box-shadow: 0 8px 28px #0003;
+}
+.sectionHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+.sectionHead h2 {
+  margin: 0;
+}
+.sectionHead a {
+  color: #7de3dc;
+}
+.kicker {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-weight: 700;
+}
+.sectionHead time {
+  color: #e2b968;
+  font-size: 0.92rem;
+}
+.versus {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 36px minmax(0, 1fr);
+  align-items: center;
+  gap: 0.5rem;
+  text-align: center;
+}
+.versus > div {
+  display: grid;
+  justify-items: center;
+  gap: 0.3rem;
+  min-width: 0;
+}
+.versus :global(.team-monogram) {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+}
+.versus small,
+.nextMatch p {
+  color: #a9bcc5;
+}
+.versus > span {
+  color: #e3b868;
+  font-weight: 800;
+  font-size: 0.8rem;
+}
+.nextMatch p {
+  text-align: center;
+  margin: 0;
+}
+.primaryAction {
+  background: #39d1c7;
+  color: #061c20 !important;
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.65rem;
+  border-radius: 0.65rem;
+  font-weight: 800;
+  text-decoration: none;
+}
+.quickGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.65rem;
+  margin-block: 1rem;
+}
+.quickGrid a {
+  background: #101e25;
+  border: 1px solid #203b44;
+  display: flex;
+  gap: 0.7rem;
+  align-items: center;
+  padding: 0.9rem;
+  border-radius: 0.75rem;
+  text-decoration: none;
+  min-height: 72px;
+}
+.quickGrid svg {
+  color: #45d8cf;
+  width: 21px;
+  flex: none;
+}
+.quickGrid div {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+}
+.quickGrid strong {
+  color: var(--text-primary);
+  font-size: 1rem;
+}
+.quickGrid span {
+  color: #a6bac3;
+  font-size: 0.78rem;
+}
+.section {
+  display: grid;
+  gap: 0.7rem;
+  margin-block: 1rem;
+}
+.search {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem;
+  border-radius: 0.65rem;
+  border: 1px solid #28434c;
+  margin: 0.7rem 0;
+}
+.search input {
+  flex: 1;
+  min-width: 0;
+  border: 0 !important;
+}
+.rosterGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
+  gap: 0.65rem;
+  margin-block: 0.8rem;
+}
+.playerCard {
+  padding: 0.8rem;
+  border-radius: 0.65rem;
+  border: 1px solid #28414d;
+  background: #0b1c25;
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  text-decoration: none;
+  min-height: 66px;
+}
+.playerCard img {
+  width: 46px;
+  height: 46px;
+  object-fit: cover;
+  border-radius: 50%;
+}
+.playerInitial {
+  display: grid;
+  place-items: center;
+  background: #12343a;
+  border: 1px solid #2d666b;
+  border-radius: 50%;
+  width: 46px;
+  height: 46px;
+  color: #a0faf1;
+  font-weight: 800;
+  flex: none;
+}
+.playerCard div {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.playerCard small {
+  color: #9fb9c1;
+  font-size: 0.8rem;
+}
+.management {
+  margin-block: 0.7rem;
+  border: 1px solid #24414b;
+  border-radius: 0.75rem;
+  padding: 0.8rem;
+}
+.management summary {
+  cursor: pointer;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  font-weight: 600;
+}
+.management summary::before {
+  content: "+";
+  color: #56d6cf;
+  margin-inline-end: 0.5rem;
+}
+.management[open] summary::before {
+  content: "−";
+}
+.match h3 {
+  margin: 0.2rem 0;
+  font-size: 1rem;
+}
+.match div {
+  display: grid;
+  gap: 0.2rem;
+}
+@media (max-width: 760px) {
+  .quickGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .nextMatch {
+    gap: 0.65rem;
+  }
+  .coachHeading {
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 480px) {
+  .match {
+    align-items: start;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+}

@@ -2,9 +2,9 @@ import Link from "next/link";
 export default function Privacy() {
   return (
     <main className="privacy-page" dir="rtl">
-      <Link href="/matches">← SESEN</Link>
+      <Link href="/matches"><span aria-hidden="true">→ </span>SESEN</Link>
       <h1>خصوصية SESEN وشروط الاستخدام</h1>
-      <p>آخر تحديث: 7 أكتوبر 2026 · SESEN هو الاسم الجديد لتطبيق HBI.</p>
+      <p>آخر تحديث: 7 أكتوبر 2026 · SESEN هو الاسم الجديد لتطبيق <span className="whitespace-nowrap">HBI.</span></p>
       <h2>بيانات التحليل</h2>
       <p>
         يحفظ SESEN بيانات حسابك ومؤسستك وتحليلات المباريات في Supabase، مع

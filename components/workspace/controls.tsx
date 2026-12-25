@@ -1,5 +1,5 @@
 "use client";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { canWrite } from "@/lib/permissions/roles";
 import { useWorkspace } from "./provider";
 import { s, type Row, type Table } from "@/types/workspace";
@@ -27,7 +27,11 @@ export function Panel({
   );
 }
 export function Notice({ children }: { children: ReactNode }) {
-  return <p className="notice">{children}</p>;
+  return (
+    <p className="notice" role="alert">
+      {children}
+    </p>
+  );
 }
 export function useAction() {
   const [error, setError] = useState(""),
@@ -123,7 +127,7 @@ export function EntityEditor({
         const raw = s(
           row?.[f.key] ??
             (f.key === "status"
-              ? "ready"
+              ? (table === "matches" ? "scheduled" : "ready")
               : f.key === "dominant_hand"
                 ? "unknown"
                 : ""),
@@ -131,12 +135,56 @@ export function EntityEditor({
         if (f.type === "datetime-local" && raw) {
           const parsed = new Date(raw);
           if (!Number.isNaN(parsed.getTime()))
-            return [f.key, parsed.toISOString().slice(0, 16)];
+            return [f.key, new Date(parsed.getTime()-parsed.getTimezoneOffset()*60000).toISOString().slice(0,16)];
         }
         return [f.key, raw];
       }),
     ),
   );
+  const [dirty, setDirty] = useState(false);
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+  const optionLabel = (option: string) => {
+    const labels: Record<string, [string, string]> = {
+      scheduled: ["مجدولة", "Scheduled"],
+      live: ["مباشرة", "Live"],
+      in_progress: ["جارية", "In progress"],
+      finished: ["منتهية", "Finished"],
+      completed: ["مكتملة", "Completed"],
+      cancelled: ["ملغاة", "Cancelled"],
+      postponed: ["مؤجلة", "Postponed"],
+      ready: ["جاهز", "Ready"],
+      processing: ["قيد المعالجة", "Processing"],
+      pending: ["بانتظار", "Pending"],
+      failed: ["فشل", "Failed"],
+      draft: ["مسودة", "Draft"],
+      published: ["منشور", "Published"],
+      active: ["نشط", "Active"],
+      archived: ["مؤرشف", "Archived"],
+      left: ["يسار", "Left"],
+      right: ["يمين", "Right"],
+      both: ["كلتاهما", "Both"],
+      unknown: ["غير محدد", "Unknown"],
+      home: ["أرضنا", "Home"],
+      away: ["خارج أرضنا", "Away"],
+      neutral: ["محايد", "Neutral"],
+      male: ["رجال", "Male"],
+      female: ["سيدات", "Female"],
+      mixed: ["مختلط", "Mixed"],
+      official: ["رسمية", "Official"],
+      friendly: ["ودية", "Friendly"],
+      training: ["تدريب", "Training"],
+    };
+    const pair = labels[option];
+    return pair ? w.t(pair[0], pair[1]) : option;
+  };
   return (
     <form
       className="editor"
@@ -166,10 +214,7 @@ export function EntityEditor({
               if (!str) {
                 input[f.key] = null;
               } else {
-                const candidate = /[zZ]|[+-]\d{2}:\d{2}$/.test(str)
-                  ? str
-                  : `${str.length === 16 ? `${str}:00` : str}Z`;
-                const parsed = new Date(candidate);
+                const parsed = new Date(str);
                 input[f.key] = Number.isNaN(parsed.getTime())
                   ? str
                   : parsed.toISOString();
@@ -179,6 +224,7 @@ export function EntityEditor({
             }
           }
           await w.save(table, input);
+          setDirty(false);
           onDone?.();
         });
       }}
@@ -197,14 +243,16 @@ export function EntityEditor({
               ) : (
                 w.t(f.ar, f.en)
               )}
+              {f.type==="datetime-local" && <small>{w.t("بتوقيت جهازك","Device time zone")}</small>}
               {f.table ? (
                 <select
                   aria-label={w.t(f.ar, f.en)}
                   required={f.required}
                   value={s(values[f.key])}
-                  onChange={(e) =>
-                    setValues((v) => ({ ...v, [f.key]: e.target.value }))
-                  }
+                  onChange={(e) => {
+                    setDirty(true);
+                    setValues((v) => ({ ...v, [f.key]: e.target.value }));
+                  }}
                 >
                   <option value="">—</option>
                   {w.list(f.table).map((r) => (
@@ -218,29 +266,34 @@ export function EntityEditor({
                   aria-label={w.t(f.ar, f.en)}
                   required={f.required}
                   value={s(values[f.key])}
-                  onChange={(e) =>
-                    setValues((v) => ({ ...v, [f.key]: e.target.value }))
-                  }
+                  onChange={(e) => {
+                    setDirty(true);
+                    setValues((v) => ({ ...v, [f.key]: e.target.value }));
+                  }}
                 >
                   <option value="">—</option>
                   {f.options.map((o) => (
-                    <option key={o}>{o}</option>
+                    <option key={o} value={o}>
+                      {optionLabel(o)}
+                    </option>
                   ))}
                 </select>
               ) : f.type === "image-url" ? (
                 <IdentityUrlField
                   label={w.t(f.ar, f.en)}
                   value={s(values[f.key])}
-                  onChange={(value) =>
-                    setValues((previous) => ({ ...previous, [f.key]: value }))
-                  }
+                  onChange={(value) => {
+                    setDirty(true);
+                    setValues((previous) => ({ ...previous, [f.key]: value }));
+                  }}
                 />
               ) : f.type === "textarea" ? (
                 <textarea
                   value={s(values[f.key])}
-                  onChange={(e) =>
-                    setValues((v) => ({ ...v, [f.key]: e.target.value }))
-                  }
+                  onChange={(e) => {
+                    setDirty(true);
+                    setValues((v) => ({ ...v, [f.key]: e.target.value }));
+                  }}
                 />
               ) : (
                 <input
@@ -251,15 +304,16 @@ export function EntityEditor({
                     f.type === "checkbox" ? Boolean(values[f.key]) : undefined
                   }
                   value={f.type === "checkbox" ? undefined : s(values[f.key])}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    setDirty(true);
                     setValues((v) => ({
                       ...v,
                       [f.key]:
                         f.type === "checkbox"
                           ? e.target.checked
                           : e.target.value,
-                    }))
-                  }
+                    }));
+                  }}
                 />
               )}
             </FieldElement>
@@ -268,7 +322,7 @@ export function EntityEditor({
       </div>
       {a.error && <Notice>{a.error}</Notice>}
       <button disabled={a.busy || !canWrite(w.role, table)} className="primary">
-        {w.t("حفظ", "Save")}
+        {a.busy ? w.t("جارٍ الحفظ…", "Saving…") : w.t("حفظ", "Save")}
       </button>
     </form>
   );

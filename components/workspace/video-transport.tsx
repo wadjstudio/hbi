@@ -43,6 +43,8 @@ export function VideoTransport({
   const w = useWorkspace(),
     a = useAction();
   const [muted, setMuted] = useState(false);
+  const [volume, setVolume] = useState(1);
+  const [rate, setRate] = useState(1);
   const duration = Math.max(0, durationMs);
   const seek = (ms: number) => onSeek(Math.max(0, Math.min(duration, ms)));
   return (
@@ -104,8 +106,9 @@ export function VideoTransport({
             muted ? "Unmute" : "Mute",
           )}
           onClick={() => {
-            onMute(!muted);
-            setMuted(!muted);
+            const next = !muted;
+            onMute(next);
+            setMuted(next);
           }}
         >
           {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
@@ -116,20 +119,28 @@ export function VideoTransport({
             min="0"
             max="1"
             step=".05"
-            defaultValue="1"
+            value={muted ? 0 : volume}
             disabled={!available}
             aria-label={w.t("الصوت", "Volume")}
             onChange={(e) => {
-              onVolume(Number(e.target.value));
+              const next = Number(e.target.value);
+              setVolume(next);
+              if (muted && next > 0) {
+                setMuted(false);
+                onMute(false);
+              }
+              onVolume(next);
             }}
           />
         </label>
         <select
           disabled={!available}
-          defaultValue="1"
+          value={rate}
           aria-label={w.t("سرعة التشغيل", "Playback speed")}
           onChange={(e) => {
-            onRate(Number(e.target.value));
+            const next = Number(e.target.value);
+            setRate(next);
+            onRate(next);
           }}
         >
           {rates.map((rate) => (

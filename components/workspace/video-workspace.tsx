@@ -7,6 +7,8 @@ import { DrawingEditor } from "./drawing";
 import { AnnotationLibrary } from "./annotation-library";
 import { ReviewQueue } from "./review-queue";
 import { LocalAnalysisReview } from "./local-analysis-review";
+import { BenchEvidence } from "./bench-evidence";
+import { alignedBenchMark, benchResult } from "@/features/analysis/bench-evidence";
 import { CoachClips } from "./coach-clips";
 import { proposalClipId, reviewKey } from "@/features/analysis/local-results";
 import { useTrackingReview } from "@/features/analysis/use-tracking-review";
@@ -18,6 +20,7 @@ import { Court } from "./charts";
 import { parseEventCourtPosition } from "@/features/analysis/contracts";
 import { matchLabel } from "./entities";
 import { getLocalSource, registerLocalSource } from "@/lib/video/local-sources";
+import { cancelR2Upload, uploadVideoToR2 } from "@/lib/r2/upload-client";
 import { inspectVideo } from "@/lib/video/fingerprint";
 import { matchClock, formatTime } from "@/lib/video/time";
 import { positionAt } from "@/lib/analytics/metrics";
@@ -63,10 +66,12 @@ export function VideoWorkspace({
   matchId: initialMatch,
   initialSession = "",
   initialTimeMs = 0,
+  initialTab = "analytics",
 }: {
   matchId?: string;
   initialSession?: string;
   initialTimeMs?: number;
+  initialTab?: "analytics" | "events" | "clips";
 }) {
   const w = useWorkspace(),
     a = useAction();
@@ -75,8 +80,14 @@ export function VideoWorkspace({
     [videoId, setVideo] = useState(""),
     [url, setUrl] = useState(""),
     [time, setTime] = useState(initialTimeMs),
-    [tab, setTab] = useState("analytics");
+    [tab, setTab] = useState<string>(initialTab);
   const [sourceFile, setSourceFile] = useState<File | null>(null);
+  const [r2Uploading, setR2Uploading] = useState(false);
+  const [r2Progress, setR2Progress] = useState<number | null>(null);
+  const [r2Error, setR2Error] = useState("");
+  const [tagToast, setTagToast] = useState("");
+  const tagToastTimer = useRef<number | null>(null);
+  const newFileInput = useRef<HTMLInputElement>(null);
   const [showTracking, setShowTracking] = useState(false);
   const [trackingSelection, setTrackingSelection] = useState<TrackingSelection>(null);
   const [intelligenceScope, setIntelligenceScope] =
@@ -97,6 +108,7 @@ export function VideoWorkspace({
       null,
     ),
     [playbackError, setPlaybackError] = useState("");
+  const fileInput = useRef<HTMLInputElement>(null);
   const player = useRef<HTMLVideoElement>(null),
     source = useRef("");
   const onlinePlayer = useRef<OnlineController | null>(null),
@@ -236,7 +248,9 @@ export function VideoWorkspace({
     });
   const intelligenceTeam = teams.some((t) => t.id === focusTeam)
     ? focusTeam
-    : teams[1]?.id || teams[0]?.id || "";
+    : teams.some((t) => t.id === team)
+      ? team
+      : teams[0]?.id || teams[1]?.id || "";
   const lineupTeamId = teams.some((row) => row.id === team)
     ? team
     : s(match?.home_team_id);
@@ -362,10 +376,11 @@ export function VideoWorkspace({
       period: clock?.period ?? period,
     };
   }
-  async function attach(file: File) {
+  async function attach(file: File, asNew = false) {
     if (!match) throw new Error("Select match");
     const meta = await inspectVideo(file);
     if (
+      !asNew &&
       video?.local_fingerprint &&
       (video.local_fingerprint !== meta.fingerprint ||
         Math.abs(n(video.duration_ms) - meta.duration) > 1000)
@@ -375,7 +390,7 @@ export function VideoWorkspace({
         w.t("الملف مختلف عن المصدر المسجل", "File differs from saved source"),
       );
     }
-    let v = isOnlineSource ? undefined : video;
+    let v = asNew || isOnlineSource ? undefined : video;
     if (!v)
       v = await w.save("videos", {
         match_id: matchId,
@@ -389,11 +404,11 @@ export function VideoWorkspace({
         height: meta.height,
         local_fingerprint: meta.fingerprint,
       });
-    if (!session || isOnlineSource) {
+    if (asNew || !session || isOnlineSource) {
       const created = await w.save("analysis_sessions", {
         match_id: matchId,
         video_id: v.id,
-        title: matchLabel(match, w.list("teams")),
+        title: asNew ? file.name : matchLabel(match, w.list("teams")),
         is_primary: !sessions.some((r) => r.is_primary),
       });
       setSession(created.id);
@@ -402,7 +417,8 @@ export function VideoWorkspace({
     }
     clearEditing();
     setPlaybackError("");
-    setTime(video && !isOnlineSource ? time : 0);
+    setPlaying(false);
+    setTime(!asNew && video && !isOnlineSource ? time : 0);
     setVideo(v.id);
     setSegEnd(meta.duration / 1000);
     registerLocalSource(`${w.user}:${w.org}`, v.id, meta.url);
@@ -410,6 +426,7 @@ export function VideoWorkspace({
     source.current = meta.url;
     setUrl(meta.url);
     setTeam(s(match.home_team_id));
+    setFocusTeam((current) => current || s(match.home_team_id));
   }
   async function record(
     selectedType = eventType,
@@ -463,17 +480,35 @@ export function VideoWorkspace({
       numerical_for: numericalFor,
       numerical_against: numericalAgainst,
     });
+    const isShotEvent = [
+      "shot",
+      "goal",
+      "save",
+      "miss",
+      "blocked_shot",
+      "seven_meter_shot",
+    ].includes(selectedType);
+    const derivedResult =
+      selectedType === "goal"
+        ? "goal"
+        : selectedType === "save"
+          ? "save"
+          : selectedType === "miss"
+            ? "miss"
+            : selectedType === "blocked_shot"
+              ? "blocked"
+              : selectedResult;
     let sh: Row | undefined;
-    if (selectedType === "shot")
+    if (isShotEvent)
       sh = await w.save("shot_attempts", {
         ...oldShot,
         event_id: e.id,
         shooter_id: actor || null,
         goalkeeper_id: empty ? null : keeper || null,
         shooter_position: e.actor_position,
-        result: selectedResult,
+        result: derivedResult,
         empty_goal: empty,
-        zone,
+        zone: selectedType === "seven_meter_shot" ? "seven_meter" : zone,
         court_x: court?.x ?? null,
         court_y: court?.y ?? null,
         goal_x: goalPoint?.x ?? null,
@@ -482,7 +517,7 @@ export function VideoWorkspace({
         shot_type_id: shotType || null,
         rebound,
         starts_fast_break: fastBreak,
-        review_required: selectedResult === "unknown",
+        review_required: derivedResult === "unknown",
       });
     else if (oldShot) await w.save("shot_attempts", oldShot, true);
     eventHistory.push({
@@ -491,6 +526,17 @@ export function VideoWorkspace({
       previousEvent: existing,
       previousShot: oldShot,
     });
+    if (tagToastTimer.current != null) window.clearTimeout(tagToastTimer.current);
+    const savedLabel = isShotEvent
+      ? analysisLabel(derivedResult === "unknown" ? "shot" : derivedResult, w.lang)
+      : analysisLabel(selectedType, w.lang);
+    setTagToast(
+      w.t(
+        `تم حفظ: ${savedLabel} (${formatTime(timestamp)}) ✓`,
+        `Saved: ${savedLabel} (${formatTime(timestamp)}) ✓`,
+      ),
+    );
+    tagToastTimer.current = window.setTimeout(() => setTagToast(""), 3200);
     setEdit("");
     setNote("");
     setEventX("");
@@ -511,8 +557,15 @@ export function VideoWorkspace({
         e.preventDefault();
         void a.run(togglePlayback);
       }
-      if (e.key === "ArrowLeft") seek(Math.max(0, time - 5000));
-      if (e.key === "ArrowRight") seek(Math.min(duration, time + 5000));
+      if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        seek(Math.max(0, time - 5000));
+      }
+      if (e.key === "ArrowRight") {
+        e.preventDefault();
+        seek(Math.min(duration, time + 5000));
+      }
+      const mod = e.ctrlKey || e.metaKey;
       const quick = (
         (w.list("tagging_templates").find((r) => r.id === templateId)
           ?.buttons ?? []) as {
@@ -522,16 +575,17 @@ export function VideoWorkspace({
           post_seconds: number;
         }[]
       ).find((b) => b.key && b.key === e.key.toLowerCase());
-      if (quick && !e.ctrlKey) {
+      if (quick && !mod && !e.altKey) {
         setPre(quick.pre_seconds);
         setPost(quick.post_seconds);
         void a.run(() => record(quick.event_type));
-      } else if (e.key.toLowerCase() === "t" && !e.ctrlKey) void a.run(record);
-      if (e.ctrlKey && e.key === "z") {
+      } else if (e.key.toLowerCase() === "t" && !mod && !e.altKey)
+        void a.run(record);
+      if (mod && e.key.toLowerCase() === "z") {
         e.preventDefault();
-        void a.run(() => eventHistory.step("undo"));
+        void a.run(() => eventHistory.step(e.shiftKey ? "redo" : "undo"));
       }
-      if (e.ctrlKey && e.key === "y") {
+      if (mod && e.key.toLowerCase() === "y") {
         e.preventDefault();
         void a.run(() => eventHistory.step("redo"));
       }
@@ -672,12 +726,13 @@ export function VideoWorkspace({
     );
     for (const layer of active)
       if (layer.pause_on_entry && !pausedLayers.current.has(layer.id)) {
-        player.current?.pause();
+        if (isOnlineSource) onlinePlayer.current?.pause();
+        else player.current?.pause();
         pausedLayers.current.add(layer.id);
       }
     for (const id of pausedLayers.current)
       if (!active.some((r) => r.id === id)) pausedLayers.current.delete(id);
-  }, [time, sid, w.rows, w.org, video?.id]);
+  }, [time, sid, w.rows, w.org, video?.id, isOnlineSource]);
   async function startPossession() {
     if (open) throw new Error("Close current possession");
     const timestamp = captureTime();
@@ -766,6 +821,7 @@ export function VideoWorkspace({
         </Notice>
       )}
       {playbackError && <Notice>{playbackError}</Notice>}
+
       {missingAttempts > 0 && (
         <Notice>
           {w.t(
@@ -893,10 +949,18 @@ export function VideoWorkspace({
                       <BrandLockup />
                       <p>
                         {w.t(
-                          "الفيديو يبقى على جهازك. اختر المصدر أو أعد ربطه.",
-                          "Video stays on your device. Select or relink the source.",
+                          "اختر فيديو المباراة من جهازك. سيبقى الملف على الجهاز.",
+                          "Choose the match video from your device. The file stays on this device.",
                         )}
                       </p>
+                      {(video || canWrite(w.role, "videos")) && (
+                        <button type="button" className="primary" disabled={a.busy}
+                          onClick={() => fileInput.current?.click()}>
+                          {video?.local_fingerprint
+                            ? w.t("اختر نفس ملف المباراة", "Choose the same match file")
+                            : w.t("اختيار فيديو من جهازي", "Choose video from my device")}
+                        </button>
+                      )}
                       <button
                         onClick={(event) => {
                           const settings = event.currentTarget
@@ -929,6 +993,7 @@ export function VideoWorkspace({
                           onChange={() => {}}
                           overlay
                           editable={false}
+                          aspectRatio={video?.width && video?.height ? n(video.width) / n(video.height) : 16 / 9}
                         />
                       ))}
                   {!isOnlineSource && annotate && (
@@ -936,18 +1001,74 @@ export function VideoWorkspace({
                       objects={annotation}
                       onChange={setAnnotation}
                       overlay
+                      aspectRatio={video?.width && video?.height ? n(video.width) / n(video.height) : 16 / 9}
                     />
                   )}
                 </div>
               </div>
+              {video && available && events.length === 0 && (
+                <div className="video-onboarding-banner" role="status">
+                  <span>
+                    {w.t(
+                      "الفيديو جاهز! لا يوجد تحليل تلقائي أو علامات مُولّدة في هذه النسخة — ابدأ بتسجيل الأحداث (هدف / تصدي / فقد / هجمة) بالأسفل لتظهر التايملاين والتاجات والتحليلات فورًا.",
+                      "Video ready! Automatic AI tagging is not enabled in this release — start tagging events below (Goal / Save / Turnover / Possession) to populate the timeline, tags, and analytics immediately.",
+                    )}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const dock = surface.current?.closest(".workbench-video-column")?.querySelector(".quick-tag-dock");
+                      dock?.scrollIntoView({ behavior: "smooth", block: "center" });
+                    }}
+                  >
+                    {w.t("ابدأ الوسم الآن", "Start tagging")}
+                  </button>
+                </div>
+              )}
+              {video && (r2Uploading || r2Error || video.status === "uploading") && (
+                <div className="r2-upload-status" role="status" aria-live="polite">
+                  {r2Uploading && (
+                    <div className="r2-progress-wrap">
+                      <span>{w.t(`جارٍ رفع الفيديو إلى R2… ${r2Progress ?? 0}%`, `Uploading video to R2… ${r2Progress ?? 0}%`)}</span>
+                      <progress max={100} value={r2Progress ?? 0} />
+                    </div>
+                  )}
+                  {!r2Uploading && video.status === "uploading" && (
+                    <div className="toolbar">
+                      <span>
+                        {w.t(
+                          "يوجد حجز رفع سابق غير مكتمل لهذا الفيديو وقد يستهلك المساحة.",
+                          "An unfinished upload reservation is active for this video and may consume quota.",
+                        )}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={!w.online || a.busy}
+                        onClick={() =>
+                          void a.run(async () => {
+                            setR2Error("");
+                            await cancelR2Upload(video.id);
+                            await w.reload();
+                          })
+                        }
+                      >
+                        {w.t("تحرير حجز الرفع", "Release upload reservation")}
+                      </button>
+                    </div>
+                  )}
+                  {r2Error && <p className="notice" role="alert">{r2Error}</p>}
+                </div>
+              )}
               <VideoTransport
                 settings={
                   <VideoSourceSettings
+                    fileInputRef={fileInput}
                     layoutControls={layoutControls}
                     isLinked={Boolean(url)}
                     isReference={isReferenceMatch(match)}
                     isBusy={a.busy}
                     onFile={(file) => void a.run(() => attach(file))}
+                    onNewFile={(file) => void a.run(() => attach(file, true))}
                     onOnline={(sourceUrl) =>
                       void a.run(() => attachOnline(sourceUrl))
                     }
@@ -1008,40 +1129,72 @@ export function VideoWorkspace({
                     </button>
                   )}
                   <button
-                    disabled={!sourceFile || !video || !w.online}
+                    disabled={
+                      !sourceFile ||
+                      !video ||
+                      !w.online ||
+                      r2Uploading ||
+                      (video.storage_mode === "r2" && video.status === "ready")
+                    }
                     onClick={() =>
                       void a.run(async () => {
                         if (!video || !sourceFile)
-                          throw new Error("Relink source");
-                        await w.flush();
-                        const response = await fetch("/api/r2/sign-upload", {
-                          method: "POST",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({ video_id: video.id }),
-                        });
-                        const signed = await response.json();
-                        if (!response.ok) throw new Error(signed.error);
-                        const uploaded = await fetch(signed.url, {
-                          method: "PUT",
-                          headers: {
-                            "Content-Type": sourceFile.type || "video/mp4",
-                          },
-                          body: sourceFile,
-                        });
-                        if (!uploaded.ok) throw new Error("Upload failed");
-                        const completed = await fetch("/api/r2/complete", {
-                          method: "POST",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({ video_id: video.id }),
-                        });
-                        if (!completed.ok)
-                          throw new Error((await completed.json()).error);
-                        await w.reload();
+                          throw new Error(w.t("أعد ربط ملف الفيديو أولًا", "Relink video file first"));
+                        setR2Uploading(true);
+                        setR2Progress(0);
+                        setR2Error("");
+                        try {
+                          await uploadVideoToR2({
+                            videoId: video.id,
+                            file: sourceFile,
+                            flush: w.flush,
+                            isVideoStillPending: () =>
+                              w.pending.some((op) => op.table === "videos" && op.row.id === video.id),
+                            onProgress: (p) => setR2Progress(p.percent),
+                          });
+                          await w.reload();
+                        } catch (err) {
+                          setR2Error(err instanceof Error ? err.message : String(err));
+                          throw err;
+                        } finally {
+                          setR2Uploading(false);
+                          setR2Progress(null);
+                        }
                       })
                     }
                   >
-                    {w.t("مشاركة الفيديو عبر R2", "Share video through R2")}
+                    {r2Uploading
+                      ? w.t(`جارٍ الرفع… ${r2Progress ?? 0}%`, `Uploading… ${r2Progress ?? 0}%`)
+                      : video?.storage_mode === "r2" &&
+                          video?.status === "ready"
+                        ? w.t("تمت المشاركة على R2", "Shared on R2")
+                        : w.t("مشاركة الفيديو عبر R2", "Share video through R2")}
                   </button>
+                  {video && canWrite(w.role, "videos") && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={a.busy || r2Uploading}
+                        onClick={() => newFileInput.current?.click()}
+                      >
+                        {w.t("إضافة فيديو آخر", "Add another video")}
+                      </button>
+                      <input
+                        ref={newFileInput}
+                        type="file"
+                        accept="video/*"
+                        hidden
+                        onChange={(event) => {
+                          const file = event.target.files?.[0];
+                          event.target.value = "";
+                          if (file) {
+                            setR2Error("");
+                            void a.run(() => attach(file, true));
+                          }
+                        }}
+                      />
+                    </>
+                  )}
                   <b>
                     {formatTime(time)} / {formatTime(duration)}
                   </b>
@@ -1137,10 +1290,16 @@ export function VideoWorkspace({
                   )}
                 </div>
                 <div className="toolbar">
-                  <button onClick={() => void a.run(() => eventHistory.step("undo"))}>
+                  <button
+                    disabled={!eventHistory.counts.undo || a.busy}
+                    onClick={() => void a.run(() => eventHistory.step("undo"))}
+                  >
                     {w.t("تراجع", "Undo")}
                   </button>
-                  <button onClick={() => void a.run(() => eventHistory.step("redo"))}>
+                  <button
+                    disabled={!eventHistory.counts.redo || a.busy}
+                    onClick={() => void a.run(() => eventHistory.step("redo"))}
+                  >
                     {w.t("إعادة", "Redo")}
                   </button>
                   <button onClick={() => void a.run(() => clip())}>
@@ -1178,9 +1337,11 @@ export function VideoWorkspace({
                 durationMs={duration}
                 timeMs={time}
                 selectedId={selectedId}
-                onEvent={(event) =>
-                  showEvidence(w.t("دليل الحدث", "Event evidence"), [event])
-                }
+                onEvent={(event) => {
+                  seek(n(event.timestamp_ms));
+                  setSelectedId(event.id);
+                  showEvidence(w.t("دليل الحدث", "Event evidence"), [event]);
+                }}
                 onSeek={seek}
               />
               <div
@@ -1218,6 +1379,34 @@ export function VideoWorkspace({
                 action={a}
               />
             </Panel>
+            {tagToast && (
+              <div className="sesen-tag-toast" role="status" aria-live="polite">
+                {tagToast}
+              </div>
+            )}
+            {editId && (
+              <div className="sesen-editing-banner" role="status">
+                <span>{w.t("أنت تحرّر حدثًا حاليًا — الوسم السريع متوقف مؤقتًا.", "Editing an event — Quick Tag is paused.")}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEdit("");
+                    setEditSnapshot(null);
+                    setEditorOpen(false);
+                  }}
+                >
+                  {w.t("إنهاء التحرير", "Finish editing")}
+                </button>
+              </div>
+            )}
+            {available && sid && segments.length === 0 && (
+              <small className="sesen-clock-hint">
+                {w.t(
+                  "ساعة المباراة غير معايرة — ستُحفظ الأحداث بزمن الفيديو فقط حتى تضبط المعايرة.",
+                  "Match clock not calibrated — tags save with video time only until calibrated.",
+                )}
+              </small>
+            )}
             <QuickTagDock
               context={
                 <details className="quick-context-details">
@@ -1317,7 +1506,7 @@ export function VideoWorkspace({
             shots={historicalSample?.shots ?? shots}
             possessions={historicalSample?.possessions ?? possessions}
             filtered={filter !== "all" || Boolean(participantFilter)}
-            focusTeam={focusTeam}
+            focusTeam={intelligenceTeam}
             onTeam={setFocusTeam}
             onEvidence={showEvidence}
             scope={intelligenceScope}
@@ -1390,11 +1579,7 @@ export function VideoWorkspace({
       </Tabs.List>
       {tab === "analytics" && (
         <MatchDashboard
-          teamId={
-            teams.some((t) => t.id === focusTeam)
-              ? focusTeam
-              : teams[1]?.id || teams[0]?.id || ""
-          }
+          teamId={intelligenceTeam}
           events={filtered}
           shots={shots}
           possessions={
@@ -1841,6 +2026,19 @@ export function VideoWorkspace({
         </fieldset>
       </details>
       <Tabs.Content value="clips" forceMount hidden={tab !== "clips"}>
+        {match && session?.is_primary && <Panel title={w.t("لحظات الدكة","Bench moments")}>
+          {w.list("bench_marks").filter(m=>m.match_id===matchId).map(m=><article key={m.id}>
+            <strong>
+              {w.t("شوط", "Period")} {s(m.period)} · {m.clock_known === false
+                ? w.t("وقت اللعب غير محدد", "Match clock unknown")
+                : formatTime(n(m.clock_ms))}
+            </strong>
+            {m.captured_at && <small> · {new Date(s(m.captured_at)).toLocaleTimeString(w.lang)}</small>}
+            <BenchEvidence mark={m} match={match} session={session}
+              captureTime={available ? captureTime : undefined}
+              onSeek={(ms) => { pause(); seek(ms); }} />
+          </article>)}
+        </Panel>}
         {video && sid ? <CoachClips key={trackingScope}
           scope={{ organizationId: w.org, matchId, sessionId: sid, videoId: video.id }}
           timeMs={time} isAvailable={available} captureTime={captureTime}
@@ -2011,6 +2209,28 @@ export function VideoWorkspace({
               isAvailable={available && !isOnlineSource}
               isCanClip={canWrite(w.role, "clips") && !a.busy && !isOnlineSource}
               onOpen={(candidate) => { pause(); seek(candidate.video_start_ms); }}
+              benchChoices={(candidate)=>{
+                if(candidate.kind!=="score_change_candidate"||!match||!session?.is_primary) return [];
+                return w.list("bench_marks").filter(m=>{
+                  const aligned=alignedBenchMark(m,match,session,video,segments);
+                  return benchResult(m)==="goal"&&!m.clip_id&&aligned!==null
+                    && aligned.at>=candidate.video_start_ms-15000&&aligned.at<=candidate.video_end_ms+3000;
+                });
+              }}
+              onLinkBench={async(candidate,mark)=>{
+                if(!match||!session?.is_primary||!canWrite(w.role,"bench_marks")) throw new Error("Primary match required");
+                const aligned=alignedBenchMark(mark,match,session,video,segments);
+                if(!aligned||mark.clip_id||benchResult(mark)!=="goal"||candidate.kind!=="score_change_candidate"
+                  ||aligned.at<candidate.video_start_ms-15000||aligned.at>candidate.video_end_ms+3000) throw new Error("Review the bench alignment");
+                const id=await proposalClipId(w.org,sid,video.id,candidate.id);
+                if(w.list("bench_marks").some(m=>m.clip_id===id&&m.id!==mark.id)) throw new Error("Proposal already linked");
+                const exists=w.list("clips").find(c=>c.id===id);
+                if(!exists) await w.save("clips",{id,video_id:video.id,match_id:matchId,
+                  title:w.t("هدف من مراجعة الدكة","Reviewed bench goal"),start_ms:Math.max(0,Math.min(aligned.start,candidate.video_start_ms)),end_ms:Math.min(n(video.duration_ms),Math.max(aligned.end,candidate.video_end_ms))});
+                if(mark.event_id&&!w.list("evidence_links").some(e=>e.event_id===mark.event_id&&e.clip_id===id))
+                  await w.save("evidence_links",{event_id:mark.event_id,clip_id:id});
+                await w.save("bench_marks",{...mark,clip_id:id});
+              }}
               onClip={async (candidate) => {
                 if (!canWrite(w.role, "clips") || !session || !match || video.organization_id !== w.org || session.video_id !== video.id)
                   throw new Error("Clip scope or permission unavailable");

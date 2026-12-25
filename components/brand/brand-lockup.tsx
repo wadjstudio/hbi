@@ -2,17 +2,31 @@ import Image from "next/image";
 import { brand } from "@/lib/brand";
 import { IdentityImage } from "./identity-image";
 
-export function BrandLockup({ className = "" }: { className?: string }) {
+export function BrandLockup({
+  className = "",
+  handball = false,
+}: {
+  className?: string;
+  handball?: boolean;
+}) {
   return (
-    <span className={`sesen-lockup ${className}`} dir="ltr">
+    <span className={`sesen-lockup ${className}`} data-handball={handball || undefined} dir="ltr">
       <Image
         src={brand.lockup}
         width={768}
         height={163}
-        alt="SESEN — Sports Intelligence"
+        alt={handball ? "SESEN — Handball Intelligence" : "SESEN — Sports Intelligence"}
         unoptimized
         priority
       />
+      {handball && (
+        <svg className="handball-lockup-caption" viewBox="0 0 768 163" aria-hidden="true">
+          <text x="193" y="157" textLength="570" lengthAdjust="spacing"
+            fill="#e6b96d" fontFamily="sans-serif" fontSize="24" fontWeight="600">
+            HANDBALL INTELLIGENCE
+          </text>
+        </svg>
+      )}
     </span>
   );
 }

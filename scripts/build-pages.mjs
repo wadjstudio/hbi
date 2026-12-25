@@ -1,4 +1,4 @@
-import { cp, mkdir, rm, writeFile, readFile, access, realpath } from 'node:fs/promises';
+import { cp, mkdir, rm, writeFile, readFile, access, realpath, readdir } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -36,8 +36,18 @@ await build({
   bundle: true, format: 'esm', platform: 'neutral',
   external: ['node:*', 'cloudflare:*'], target: 'es2022', minify: true,
 });
+const offlineAssets = (await readdir(resolve(output, '_next/static'), { recursive: true }))
+  .map((name) => name.replaceAll('\\', '/'))
+  .filter((name) => /\.(?:js|css)$/.test(name))
+  .map((name) => '/_next/static/' + name);
+offlineAssets.push('/brand/icon-192.png', ...fonts.faces.map((item) => '/fonts/' + item.file));
+const offlineManifest = JSON.stringify(offlineAssets.sort());
+await writeFile(resolve(output, 'sesen-offline-assets.json'), offlineManifest);
+// Wrangler local preview can resolve the asset binding from Vinext's client directory.
+await writeFile(resolve(root, 'dist/client/sesen-offline-assets.json'), offlineManifest);
+
 await writeFile(resolve(output, '_routes.json'), JSON.stringify({
-  version: 1, include: ['/*'], exclude: ['/_next/static/*', '/favicon.ico', '/icons/*', '/brand/*', '/fonts/*', '/manifest.webmanifest'],
+  version: 1, include: ['/*'], exclude: ['/_next/static/*', '/favicon.ico', '/icons/*', '/brand/*', '/fonts/*', '/manifest.webmanifest', '/sesen-offline.js', '/sesen-offline-assets.json', '/.well-known/assetlinks.json'],
 }, null, 2));
 await writeFile(
   resolve(output, '_headers'),
@@ -48,6 +58,7 @@ await writeFile(
     '  Referrer-Policy: strict-origin-when-cross-origin',
     '  Permissions-Policy: camera=(), microphone=(), geolocation=()',
     '  Strict-Transport-Security: max-age=63072000; includeSubDomains; preload',
+    "  Content-Security-Policy-Report-Only: default-src 'self'; script-src 'self' 'unsafe-inline' https://www.youtube.com https://s.ytimg.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; media-src 'self' blob: https://*.r2.cloudflarestorage.com; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://*.r2.cloudflarestorage.com https://www.wikidata.org https://*.wikipedia.org; frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none';",
     '',
   ].join('\n'),
 );

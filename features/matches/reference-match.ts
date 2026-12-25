@@ -39,7 +39,7 @@ export function matchingReferenceTeam(teams: Row[], side: "home" | "away") {
     aliases.includes(s(team.name).toLocaleLowerCase().trim()),
   );
 }
-async function referenceId(org: string, key: string) {
+export async function referenceId(org: string, key: string) {
   const digest = new Uint8Array(
     await crypto.subtle.digest(
       "SHA-256",

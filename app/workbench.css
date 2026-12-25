@@ -1156,14 +1156,16 @@ html[dir="rtl"] .session-rail {
 }
 .workbench-evidence {
   position: fixed;
-  inset: 0 0 0 auto;
+  inset-block: 0;
+  inset-inline-end: 0;
+  inset-inline-start: auto;
   margin: 0;
   max-height: 100dvh;
   height: 100dvh;
   width: min(460px, 100%);
   max-width: 100%;
   border: 0;
-  border-left: 1px solid #3c6680;
+  border-inline-start: 1px solid #3c6680;
   background: #0b1823;
   padding: 22px;
   color: #e1edf5;
@@ -1697,35 +1699,34 @@ html[dir="rtl"] .session-rail {
     gap: 4px;
   }
   .video-transport select {
-    width: 42px;
-    font-size: 9px;
-  }
-  .video-transport > button:nth-child(3) {
-    display: none;
+    width: 50px;
+    font-size: 11px;
   }
   .transport-time {
-    font-size: 8px;
+    font-size: 11px;
   }
   .video-transport button {
-    padding: 3px;
+    padding: 5px;
+    min-width: 32px;
+    min-height: 32px;
   }
   .video-transport > input {
-    min-width: 30px;
+    min-width: 36px;
   }
   .timeline-lane {
-    grid-template-columns: 43px 1fr;
+    grid-template-columns: 52px 1fr;
   }
   .timeline-scale {
-    grid-template-columns: 43px repeat(6, 1fr);
+    grid-template-columns: 52px repeat(6, 1fr);
   }
   .timeline-scale small {
-    font-size: 7px;
+    font-size: 10px;
   }
   .timeline-lane > span {
-    font-size: 7px;
+    font-size: 10px;
   }
   .quick-tag-buttons > button {
-    font-size: 10px;
+    font-size: 11px;
   }
   .session-rail {
     grid-template-columns: 1fr;

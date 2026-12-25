@@ -1,0 +1,14 @@
+[
+  {
+    "target": {
+      "package_name": "online.wadj.hbi",
+      "namespace": "android_app",
+      "sha256_cert_fingerprints": [
+        "23:6A:37:8D:15:27:38:11:B2:13:74:0A:7B:A3:55:1F:8F:D3:73:B7:C5:12:74:72:E9:71:EC:F9:40:80:2A:3F"
+      ]
+    },
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ]
+  }
+]

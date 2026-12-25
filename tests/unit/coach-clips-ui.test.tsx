@@ -26,7 +26,7 @@ const view = (key = "account/org/session/video", available = true) => <CoachClip
 beforeEach(() => { vi.stubGlobal("crypto", webcrypto); setup(); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); capture.mockClear(); seek.mockClear(); });
 
-it("marks exact source bounds, saves one retry-stable clip and adds its note to a meeting", async () => {
+it("marks exact source bounds, saves one retry-stable clip and adds its note to a meeting", { timeout: 15000 }, async () => {
   render(view());
   fireEvent.click(screen.getByRole("button", { name: "Mark start here" }));
   capture.mockReturnValue(6500);

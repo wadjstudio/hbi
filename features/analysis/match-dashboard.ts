@@ -34,8 +34,10 @@ function cumulativeTrend(
 }
 export function recentMatchForm(teamId: string, matches: Row[]) {
   return matches
-    .filter(
-      (m) =>
+    .filter((m) => {
+      const ts = Date.parse(s(m.starts_at));
+      return (
+        Number.isFinite(ts) &&
         [m.home_team_id, m.away_team_id].includes(teamId) &&
         [m.home_score, m.away_score].every(
           (v) =>
@@ -43,11 +45,12 @@ export function recentMatchForm(teamId: string, matches: Row[]) {
               (typeof v === "string" && v.trim() !== "")) &&
             Number.isInteger(Number(v)) &&
             Number(v) >= 0,
-        ),
-    )
+        )
+      );
+    })
     .sort(
       (a, b) =>
-        s(b.starts_at).localeCompare(s(a.starts_at)) ||
+        Date.parse(s(b.starts_at)) - Date.parse(s(a.starts_at)) ||
         a.id.localeCompare(b.id),
     )
     .slice(0, 5)
@@ -68,6 +71,7 @@ export function matchDashboard(
 ) {
   const sample = events.filter((e) => e.team_id === teamId),
     ids = new Set(sample.map((e) => e.id));
+  const eventMs = new Map(sample.map((e) => [e.id, n(e.timestamp_ms)]));
   const attempts = shots.filter((sh) => ids.has(s(sh.event_id))),
     summary = shotSummary(attempts);
   const players = [
@@ -77,11 +81,16 @@ export function matchDashboard(
       const rows = attempts.filter((sh) => sh.shooter_id === id);
       return { id, rows, summary: shotSummary(rows) };
     })
-    .sort((a, b) => b.summary.sample - a.summary.sample);
+    .sort(
+      (a, b) =>
+        b.summary.sample - a.summary.sample || a.id.localeCompare(b.id),
+    );
   const closed = possessions.filter(
     (p) => p.team_id === teamId && p.end_ms != null,
   );
-  const resolved = closed.filter((p) => p.result != null),
+  const resolved = closed.filter(
+      (p) => p.result != null && p.result !== "unknown",
+    ),
     scoring = resolved.filter((p) => p.result === "goal");
   const turnovers = sample.filter((e) => e.event_type === "turnover");
   const locatedTurnovers = spatialSample(
@@ -97,8 +106,7 @@ export function matchDashboard(
     )
     .sort(
       (a, b) =>
-        n(sample.find((e) => e.id === a.event_id)?.timestamp_ms) -
-          n(sample.find((e) => e.id === b.event_id)?.timestamp_ms) ||
+        (eventMs.get(s(a.event_id)) ?? 0) - (eventMs.get(s(b.event_id)) ?? 0) ||
         a.id.localeCompare(b.id),
     );
   const shotTrend = cumulativeTrend(reviewed, sample, "event_id");

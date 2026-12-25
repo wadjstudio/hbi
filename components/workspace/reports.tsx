@@ -19,6 +19,7 @@ export function Reports({ id }: { id?: string }) {
     value: string;
     base?: Row;
   } | null>(null);
+  const [savedNotice, setSavedNotice] = useState("");
   const notes = draft && draft.id === id ? draft.value : s(content?.notes);
   const base = draft?.id === id && draft?.base ? draft.base : report;
   const sessions = new Set(
@@ -84,7 +85,7 @@ export function Reports({ id }: { id?: string }) {
             </div>
           }
         >
-          <p>
+          <p suppressHydrationWarning>
             {w.t("تاريخ استخراج البيانات", "Extracted")}{" "}
             {new Date().toLocaleDateString(w.lang === "ar" ? "ar-EG" : "en-GB", {
               timeZone: "UTC",
@@ -114,6 +115,7 @@ export function Reports({ id }: { id?: string }) {
               value={notes}
               onChange={(e) => {
                 const value = e.target.value;
+                setSavedNotice("");
                 setDraft((previous) => ({
                   id,
                   value,
@@ -146,11 +148,17 @@ export function Reports({ id }: { id?: string }) {
                     status: "ready",
                   });
                   setDraft(null);
+                  setSavedNotice(w.t("تم حفظ التقرير.", "Report saved."));
                 })
               }
             >
               {w.t("حفظ التقرير", "Save report")}
             </button>
+          )}
+          {savedNotice && (
+            <p className="notice no-print" role="status">
+              {savedNotice}
+            </p>
           )}
           {a.error && <Notice>{a.error}</Notice>}
         </Panel>

@@ -134,9 +134,16 @@ export function ClockCalibration({
             type="button"
             aria-label={w.t("حذف مقطع المعايرة", "Delete clock segment")}
             disabled={!canWrite(w.role, "video_clock_segments") || action.busy}
-            onClick={() =>
-              void action.run(() => w.save("video_clock_segments", r, true))
-            }
+            onClick={() => {
+              if (
+                window.confirm(
+                  w.t("حذف مقطع المعايرة؟", "Delete this clock segment?"),
+                )
+              )
+                void action.run(() =>
+                  w.save("video_clock_segments", r, true),
+                );
+            }}
           >
             ×
           </button>

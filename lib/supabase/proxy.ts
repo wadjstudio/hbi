@@ -24,6 +24,10 @@ export async function updateSession(request: NextRequest) {
     },
   });
 
-  await supabase.auth.getClaims();
+  try {
+    await supabase.auth.getClaims();
+  } catch (e) {
+    console.error("Supabase session refresh failed:", e);
+  }
   return response;
 }

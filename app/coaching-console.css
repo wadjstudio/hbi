@@ -806,7 +806,8 @@
 }
 .session-metric:disabled,
 .session-comparison .comparison-metric button:disabled {
-  opacity: 1;
+  opacity: 0.62;
+  cursor: default;
 }
 .session-metric {
   display: flex;

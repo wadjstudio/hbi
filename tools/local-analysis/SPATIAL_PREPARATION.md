@@ -27,3 +27,10 @@ The browser validates source/model identity, every frame/time/scene/observed tra
 An estimated near-goal block requires 4–7 same-group observations, 5.5–9 m from the goal mouth, at least 4 m lateral span, at most 5 m depth spread and two continuous seconds. More than ten accumulated IDs, missing geometry/groups or scene changes break a run. These are initial engineering thresholds, not handball definitions or validated classifiers. The cue explicitly retains `unreviewed_camera_and_kits`; it does not assign a formation, possession, role or outcome. Reviewed 6:0/5:1 rules keep their separate complete-outfield/team/phase/ground prerequisites.
 
 No pass, shot, foul, screen, possession, score or tactical success is inferred. No canonical event, shot, insight or metric is written. Two real one-minute samples returned zero eligible proposals. Useful automatic tactics requires better evidence continuity and independent coach-labelled evaluation; full-match throughput and recognition accuracy remain unmeasured.
+
+## Optional geometric handball court candidates
+
+`--court-profile` adds unreviewed blue/orange image-region candidates to each
+prepared frame. It does not supply metric calibration or authorize formation
+labels. See [HANDBALL_COURT.md](HANDBALL_COURT.md) for the contract, real-match
+results, limitations and remaining work.

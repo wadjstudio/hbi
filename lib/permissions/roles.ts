@@ -13,3 +13,8 @@ export function canWrite(role: string, table: Table) {
     "analyst",
   ].includes(role);
 }
+export function canDelete(role: string, table: Table) {
+  if (table === "matches")
+    return ["owner", "technical_director", "head_coach"].includes(role);
+  return canWrite(role, table);
+}

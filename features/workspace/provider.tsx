@@ -8,14 +8,15 @@ import {
   useState,
 } from "react";
 import { useRouter } from "next/navigation";
-import { substitutionInput, syncResponse } from "@/features/analysis/contracts";
+import { closePeriodInput, substitutionInput, syncResponse } from "@/features/analysis/contracts";
 import { parseWorkspaceBackup } from "./backup";
 import { shouldRetrySync } from "./sync-errors";
+import { clearOfflineBench, readOfflineBench, type OfflineBenchGrant } from "./offline-bench";
 import { accountIdentity, type AccountIdentity } from "./header-context";
 import { accountProfileInput } from "./profile-input";
 import { identityImageSource } from "@/lib/brand/identity-image";
 import { releaseLocalSources } from "@/lib/video/local-sources";
-import { canWrite } from "@/lib/permissions/roles";
+import { canDelete, canWrite } from "@/lib/permissions/roles";
 import { createClient } from "@/lib/supabase/client";
 import { localDB, recordKey, type Operation } from "@/lib/local/database";
 import {
@@ -39,6 +40,8 @@ type Context = {
   ready: boolean;
   online: boolean;
   error: string;
+  syncNotice: string;
+  dismissSyncNotice: () => void;
   pending: Operation[];
   source: string;
   t: (ar: string, en: string) => string;
@@ -46,6 +49,7 @@ type Context = {
   save: (table: Table, row: Partial<Row>, remove?: boolean) => Promise<Row>;
   direct: (table: Table, row: Record<string, unknown>) => Promise<void>;
   substitute: (row: Row) => Promise<void>;
+  closePeriod: (input: { analysis_session_id: string; match_id: string; period: number; end_clock_ms: number }) => Promise<number>;
   selectOrg: (org: string) => void;
   setLang: (lang: "ar" | "en") => void;
   reload: () => Promise<void>;
@@ -54,7 +58,7 @@ type Context = {
   backup: () => Promise<void>;
   restore: (file: File) => Promise<void>;
   createOrg: (name: string, slug: string) => Promise<void>;
-  logout: () => Promise<void>;
+  logout: (options?: { clearLocal?: boolean }) => Promise<void>;
 };
 const WorkspaceContext = createContext<Context | null>(null);
 export function useWorkspace() {
@@ -63,7 +67,10 @@ export function useWorkspace() {
   return value;
 }
 let order = 0;
-export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
+export function WorkspaceProvider({ children, offlineBench }: {
+  children: React.ReactNode;
+  offlineBench?: OfflineBenchGrant;
+}) {
   const router = useRouter();
   const [rows, setRows] = useState<Rows>({}),
     [org, setOrg] = useState(""),
@@ -79,12 +86,14 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     [ready, setReady] = useState(false),
     [online, setOnline] = useState(true),
     [error, setError] = useState(""),
+    [syncNotice, setSyncNotice] = useState(""),
     [pending, setPending] = useState<Operation[]>([]),
     [source, setSource] = useState("");
   const client = useRef<ReturnType<typeof createClient> | null>(null),
     busy = useRef(false),
     refreshNeeded = useRef(false),
     transientError = useRef(""),
+    syncNoticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null),
     retries = useRef(new Map<string, number>()),
     languageLoaded = useRef(false),
     identity = useRef(""),
@@ -113,13 +122,14 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       );
     }
   }, [scope]);
+  const offlineSessionNeedsVerification = useRef(false);
   const reload = useCallback(async () => {
     const c = client.current;
     if (!c || !scope) return;
     try {
       await readLocal();
       setSource("local");
-      if (!navigator.onLine) return;
+      if (!navigator.onLine || offlineSessionNeedsVerification.current) return;
       const ops = await localDB.operations
         .where("scope")
         .equals(scope)
@@ -155,11 +165,38 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
             .equals(scope)
             .toArray();
           for (const op of latest) dirty.add(`${op.table}:${op.row.id}`);
+          // The substitution RPC also updates intervals. Keep those optimistic
+          // changes while an older server snapshot is being merged.
+          const substitutions = [...ops, ...latest].filter(
+            (op) => op.rpc === "record_substitution",
+          );
+          const periodCloses = [...ops, ...latest].filter(
+            (op) => op.rpc === "close_period_intervals",
+          );
           for (const { table, items } of results) {
             const existing = await localDB.records
               .where("[scope+table]")
               .equals([scope, table])
               .toArray();
+            if (table === "on_court_intervals") {
+              for (const { row } of existing) {
+                if (
+                  substitutions.some(({ row: change }) =>
+                    row.id === change.id ||
+                    (row.analysis_session_id === change.analysis_session_id &&
+                      row.team_id === change.team_id &&
+                      row.player_id === change.out_player_id &&
+                      row.period === change.period &&
+                      row.end_clock_ms === change.clock_ms),
+                  ) ||
+                  periodCloses.some(({ row: close }) =>
+                    row.analysis_session_id === close.analysis_session_id &&
+                    row.period === close.period &&
+                    row.end_clock_ms === close.end_clock_ms,
+                  )
+                ) dirty.add(`${table}:${row.id}`);
+              }
+            }
             const ids = new Set(items.map((r) => r.id));
             for (const r of existing)
               if (!ids.has(r.row.id) && !dirty.has(`${table}:${r.row.id}`))
@@ -176,26 +213,64 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         },
       );
       await readLocal();
-      setSource("server");
-      setError("");
+      if (identity.current === scope) {
+        setSource("server");
+        setError("");
+      }
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      if (identity.current === scope)
+        setError(e instanceof Error ? e.message : String(e));
     } finally {
       if (identity.current === scope) setReady(true);
     }
   }, [scope, org, readLocal]);
+  const dismissSyncNotice = useCallback(() => {
+    if (syncNoticeTimer.current) {
+      clearTimeout(syncNoticeTimer.current);
+      syncNoticeTimer.current = null;
+    }
+    setSyncNotice("");
+  }, []);
+  const showSyncNotice = useCallback((message: string) => {
+    if (syncNoticeTimer.current) clearTimeout(syncNoticeTimer.current);
+    setSyncNotice(message);
+    syncNoticeTimer.current = setTimeout(() => {
+      syncNoticeTimer.current = null;
+      setSyncNotice("");
+    }, 4500);
+  }, []);
+  useEffect(() => () => {
+    if (syncNoticeTimer.current) clearTimeout(syncNoticeTimer.current);
+  }, []);
   const flush = useCallback(async () => {
     const c = client.current;
-    if (!c || !scope || busy.current || !navigator.onLine) return;
+    if (!c || !scope || busy.current || !navigator.onLine || offlineSessionNeedsVerification.current) return;
     busy.current = true;
+    let synced = 0;
     try {
       const ops = await localDB.operations
         .where("scope")
         .equals(scope)
         .sortBy("queuedAt");
+      const blockedRows = new Set<string>();
+      const blockedEvents = new Set<string>();
+      const blockedPossessions = new Set<string>();
+      const blockOp = (op: Operation) => {
+        blockedRows.add(`${op.table}:${op.row.id}`);
+        if (op.table === "events") blockedEvents.add(op.row.id);
+        if (op.table === "possessions") blockedPossessions.add(op.row.id);
+      };
+      const isBlocked = (op: Operation) =>
+        blockedRows.has(`${op.table}:${op.row.id}`) ||
+        (op.row.event_id != null && blockedEvents.has(s(op.row.event_id))) ||
+        (op.row.possession_id != null &&
+          blockedPossessions.has(s(op.row.possession_id)));
       for (const op of ops) {
         if (identity.current !== scope) break;
-        if (op.error) break;
+        if (op.error || isBlocked(op)) {
+          blockOp(op);
+          continue;
+        }
         const {
           data,
           error: e,
@@ -220,7 +295,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
             await localDB.operations.update(op.id, { error: e.message });
           }
           setError(e.message);
-          break;
+          blockOp(op);
+          continue;
         }
         retries.current.delete(op.id);
         if (transientError.current) {
@@ -234,38 +310,72 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
             error: "conflict",
             conflict: reply.server as Row | null,
           });
-          break;
+          blockOp(op);
+          continue;
         }
         if (op.rpc || op.remove) refreshNeeded.current = true;
-        await localDB.operations.delete(op.id);
-        const remains = await localDB.operations
-          .where("scope")
-          .equals(scope)
-          .filter((o) => o.table === op.table && o.row.id === op.row.id)
-          .count();
-        if (!remains && !op.remove && reply.row)
-          await localDB.records.put({
-            key: recordKey(scope, op.table, op.row.id),
-            scope,
-            table: op.table,
-            row: reply.row as Row,
-          });
+        synced += 1;
+        await localDB.transaction(
+          "rw",
+          localDB.records,
+          localDB.operations,
+          async () => {
+            if (identity.current !== scope) return;
+            await localDB.operations.delete(op.id);
+            const remains = await localDB.operations
+              .where("scope")
+              .equals(scope)
+              .filter((o) => o.table === op.table && o.row.id === op.row.id)
+              .count();
+            if (!remains && !op.remove && reply.row)
+              await localDB.records.put({
+                key: recordKey(scope, op.table, op.row.id),
+                scope,
+                table: op.table,
+                row: reply.row as Row,
+              });
+          },
+        );
       }
       await readLocal();
-      if (
-        refreshNeeded.current &&
-        (await localDB.operations.where("scope").equals(scope).count()) === 0
-      ) {
-        refreshNeeded.current = false;
-        await reload();
+      if (synced > 0 && identity.current === scope) {
+        const remaining = await localDB.operations
+          .where("scope")
+          .equals(scope)
+          .count();
+        if (remaining === 0) {
+          showSyncNotice(
+            lang === "ar"
+              ? `تمت مزامنة ${synced} حدثًا بنجاح ✓`
+              : `Synced ${synced} changes ✓`,
+          );
+        }
+      }
+      if (refreshNeeded.current && identity.current === scope) {
+        const pendingSubstitutions = await localDB.operations
+          .where("scope")
+          .equals(scope)
+          .filter((o) => Boolean(o.rpc || o.remove))
+          .count();
+        if (pendingSubstitutions === 0) {
+          refreshNeeded.current = false;
+          await reload();
+        }
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       busy.current = false;
     }
-  }, [scope, readLocal, reload]);
+  }, [scope, lang, readLocal, reload, showSyncNotice]);
+  const offlineBenchUser = offlineBench?.user;
+  const offlineBenchOrg = offlineBench?.org;
+  const offlineBenchMatch = offlineBench?.match;
+  const offlineBenchRole = offlineBench?.role;
   useEffect(() => {
+    const hasOfflineBench = Boolean(
+      offlineBenchUser && offlineBenchOrg && offlineBenchMatch && offlineBenchRole,
+    );
     client.current = createClient();
     const savedLanguage =
       localStorage.getItem("hbi-lang") === "en" ? "en" : "ar";
@@ -274,8 +384,26 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       setLang(savedLanguage);
     });
     const c = client.current;
-    void c.auth.getUser().then(async ({ data }) => {
-      if (!data.user) return;
+    const offlineBoot = !navigator.onLine && hasOfflineBench;
+    offlineSessionNeedsVerification.current = offlineBoot;
+    if (offlineBoot) {
+      queueMicrotask(() => {
+        setUser(offlineBenchUser!);
+        setOrg(offlineBenchOrg!);
+        setRole(offlineBenchRole!);
+      });
+    } else void c.auth.getUser().then(async ({ data }) => {
+      if (!data.user) {
+        if (hasOfflineBench) {
+          clearOfflineBench();
+          router.replace("/login");
+        } else {
+          setReady(true);
+        }
+        return;
+      }
+      const prepared = readOfflineBench();
+      if (prepared && prepared.user !== data.user.id) clearOfflineBench();
       setUser(data.user.id);
       setAccount(accountIdentity(data.user));
       const { data: members, error: e } = await c
@@ -284,6 +412,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         .eq("user_id", data.user.id);
       if (e) {
         setError(e.message);
+        setReady(true);
         return;
       }
       const choices = (members ?? []).map((m) => ({
@@ -292,25 +421,39 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       })) as unknown as Row[];
       setOrgs(choices);
       const saved = localStorage.getItem(`hbi-org:${data.user.id}`);
-      const selected = choices.find((o) => o.id === saved) ?? choices[0];
+      const selected = choices.find((o) => o.id === (offlineBenchOrg ?? saved)) ?? choices[0];
+      if (prepared && !choices.some((o) => o.id === prepared.org && canWrite(s(o.role), "bench_marks")))
+        clearOfflineBench();
       if (selected) {
         setOrg(selected.id);
         setRole(s(selected.role));
       } else setReady(true);
+    }).catch((e) => {
+      setError(e instanceof Error ? e.message : String(e));
+      setReady(true);
     });
     const { data: listener } = c.auth.onAuthStateChange((event) => {
-      if (event === "SIGNED_OUT") {
+      if (event === "SIGNED_OUT" && !offlineBoot) {
+        clearOfflineBench();
         identity.current = "";
         rowsRef.current = {};
+        retries.current.clear();
+        transientError.current = "";
         setRows({});
         setPending([]);
         setUser("");
         setAccount({ name: "", email: "", initials: "" });
         setOrg("");
+        setOrgs([]);
+        setRole("viewer");
+        setError("");
+        setSource("");
+        setReady(false);
         router.replace("/login");
       }
     });
-    const net = () => setOnline(navigator.onLine);
+    // The prepared bench asks before reloading so an open edit can be saved first.
+    const net = () => setOnline(!offlineBoot && navigator.onLine);
     net();
     window.addEventListener("online", net);
     window.addEventListener("offline", net);
@@ -319,7 +462,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener("online", net);
       window.removeEventListener("offline", net);
     };
-  }, [router]);
+  }, [router, offlineBenchUser, offlineBenchOrg, offlineBenchMatch, offlineBenchRole]);
   useEffect(() => {
     identity.current = scope;
     refreshNeeded.current = false;
@@ -354,47 +497,55 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   ): Promise<Row> {
     if (!scope || identity.current !== scope)
       throw new Error("Choose an organization");
-    if (!canWrite(role, table))
-      throw new Error("This role cannot edit this collection");
+    if (offlineBench && !navigator.onLine && !readOfflineBench())
+      throw new Error("Reconnect to verify this device before adding changes.");
+    if (!(remove ? canDelete(role, table) : canWrite(role, table)))
+      throw new Error(
+        remove
+          ? "This role cannot delete from this collection"
+          : "This role cannot edit this collection",
+      );
     const id = input.id ?? crypto.randomUUID();
-    const current = rowsRef.current[table]?.find((r) => r.id === id);
-    const expected = n(input.revision ?? current?.revision);
-    const row = validateRow(table, {
-      ...current,
-      ...input,
-      id,
-      organization_id: org,
-      revision: expected + 1,
-    });
-    if (
-      !current &&
-      [
-        "matches",
-        "videos",
-        "clips",
-        "playlists",
-        "reports",
-        "tactic_documents",
-        "presentations",
-        "events",
-      ].includes(table)
-    )
-      row.created_by = user;
-    if (table === "analysis_sessions" && !current) row.analyst_id = user;
-    const op: Operation = {
-      id: crypto.randomUUID(),
-      queuedAt: Date.now() + (++order % 1000) / 1000,
-      scope,
-      table,
-      row,
-      expected,
-      remove,
-    };
-    await localDB.transaction(
+    const row = await localDB.transaction(
       "rw",
       localDB.records,
       localDB.operations,
       async () => {
+        const stored = await localDB.records.get(recordKey(scope, table, id));
+        const current =
+          stored?.row ?? rowsRef.current[table]?.find((r) => r.id === id);
+        const expected = n(input.revision ?? current?.revision);
+        const next = validateRow(table, {
+          ...current,
+          ...input,
+          id,
+          organization_id: org,
+          revision: expected + 1,
+        });
+        if (
+          !current &&
+          [
+            "matches",
+            "videos",
+            "clips",
+            "playlists",
+            "reports",
+            "tactic_documents",
+            "presentations",
+            "events",
+          ].includes(table)
+        )
+          next.created_by = user;
+        if (table === "analysis_sessions" && !current) next.analyst_id = user;
+        const op: Operation = {
+          id: crypto.randomUUID(),
+          queuedAt: Date.now() + (++order % 1000) / 1000,
+          scope,
+          table,
+          row: next,
+          expected,
+          remove,
+        };
         await localDB.operations.add(op);
         if (remove) await localDB.records.delete(recordKey(scope, table, id));
         else
@@ -402,8 +553,9 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
             key: recordKey(scope, table, id),
             scope,
             table,
-            row,
+            row: next,
           });
+        return next;
       },
     );
     await readLocal();
@@ -411,7 +563,11 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     return row;
   }
   async function direct(table: Table, row: Record<string, unknown>) {
-    if (!org || !canWrite(role, table))
+    if (!scope || identity.current !== scope)
+      throw new Error("Choose an organization");
+    if (offlineBench && !navigator.onLine && !readOfflineBench())
+      throw new Error("Reconnect to verify this device before adding changes.");
+    if (!canWrite(role, table))
       throw new Error("This role cannot edit this collection");
     const c = client.current;
     if (!c) throw new Error("Not initialized");
@@ -424,6 +580,10 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   }
   async function substitute(row: Row) {
     substitutionInput.parse(row);
+    if (!scope || identity.current !== scope || row.organization_id !== org)
+      throw new Error("Choose an organization");
+    if (offlineBench && !navigator.onLine && !readOfflineBench())
+      throw new Error("Reconnect to verify this device before adding changes.");
     if (!canWrite(role, "substitutions"))
       throw new Error("This role cannot substitute players");
     const intervals = rowsRef.current.on_court_intervals ?? [];
@@ -499,50 +659,143 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     await readLocal();
     void flush();
   }
-  async function resolve(id: string, choice: "server" | "local") {
-    const op = await localDB.operations.get(id);
-    if (!op || op.scope !== scope) return;
-    const related = await localDB.operations
-      .where("scope")
-      .equals(scope)
-      .filter((o) => o.table === op.table && o.row.id === op.row.id)
-      .toArray();
-    if (choice === "server") {
-      await localDB.operations.bulkDelete(related.map((o) => o.id));
-      if (op.conflict)
-        await localDB.records.put({
-          key: recordKey(scope, op.table, op.row.id),
+  async function closePeriod(input: {
+    analysis_session_id: string;
+    match_id: string;
+    period: number;
+    end_clock_ms: number;
+  }): Promise<number> {
+    if (!scope || identity.current !== scope)
+      throw new Error("Choose an organization");
+    if (offlineBench && !navigator.onLine && !readOfflineBench())
+      throw new Error("Reconnect to verify this device before adding changes.");
+    if (!canWrite(role, "on_court_intervals"))
+      throw new Error("This role cannot edit this collection");
+    const opId = crypto.randomUUID();
+    const payload = closePeriodInput.parse({
+      operation_id: opId,
+      organization_id: org,
+      ...input,
+    });
+    const closedCount = await localDB.transaction(
+      "rw",
+      localDB.records,
+      localDB.operations,
+      async () => {
+        const stored = await localDB.records
+          .where("[scope+table]")
+          .equals([scope, "on_court_intervals"])
+          .toArray();
+        const open = stored
+          .map((item) => item.row)
+          .filter(
+            (v) =>
+              v.analysis_session_id === payload.analysis_session_id &&
+              v.period === payload.period &&
+              v.end_clock_ms == null,
+          );
+        if (open.some((v) => n(v.start_clock_ms) >= payload.end_clock_ms))
+          throw new Error(
+            lang === "ar"
+              ? "راجع توقيت بداية اللاعب قبل إنهاء الشوط"
+              : "Check interval start before ending the period",
+          );
+        for (const row of open) {
+          await localDB.records.put({
+            key: recordKey(scope, "on_court_intervals", row.id),
+            scope,
+            table: "on_court_intervals",
+            row: {
+              ...row,
+              end_clock_ms: payload.end_clock_ms,
+              revision: n(row.revision) + 1,
+            },
+          });
+        }
+        await localDB.operations.add({
+          id: opId,
+          queuedAt: Date.now() + (++order % 1000) / 1000,
           scope,
-          table: op.table,
-          row: op.conflict,
+          table: "on_court_intervals",
+          row: {
+            id: opId,
+            ...payload,
+          } as unknown as Row,
+          expected: 0,
+          remove: false,
+          rpc: "close_period_intervals",
         });
-      else await localDB.records.delete(recordKey(scope, op.table, op.row.id));
-    } else {
-      const latest = await localDB.records.get(
-        recordKey(scope, op.table, op.row.id),
-      );
-      const expected =
-        op.error === "conflict" ? n(op.conflict?.revision) : op.expected;
-      const row = { ...(latest?.row ?? op.row), revision: expected + 1 };
-      await localDB.operations.bulkDelete(related.map((o) => o.id));
-      await localDB.records.put({
-        key: recordKey(scope, op.table, row.id),
-        scope,
-        table: op.table,
-        row,
-      });
-      await localDB.operations.add({
-        ...op,
-        id: crypto.randomUUID(),
-        queuedAt: Date.now(),
-        row,
-        expected,
-        error: undefined,
-        conflict: undefined,
-      });
-    }
+        return open.length;
+      },
+    );
     await readLocal();
     void flush();
+    return closedCount;
+  }
+  async function resolve(id: string, choice: "server" | "local") {
+    let needReload = false;
+    await localDB.transaction(
+      "rw",
+      localDB.records,
+      localDB.operations,
+      async () => {
+        const op = await localDB.operations.get(id);
+        if (!op || op.scope !== scope || identity.current !== scope) return;
+        const related = await localDB.operations
+          .where("scope")
+          .equals(scope)
+          .filter((o) => o.table === op.table && o.row.id === op.row.id)
+          .toArray();
+        for (const r of related) retries.current.delete(r.id);
+        if (choice === "server") {
+          await localDB.operations.bulkDelete(related.map((o) => o.id));
+          if (op.conflict)
+            await localDB.records.put({
+              key: recordKey(scope, op.table, op.row.id),
+              scope,
+              table: op.table,
+              row: op.conflict,
+            });
+          else if (op.error === "conflict")
+            await localDB.records.delete(
+              recordKey(scope, op.table, op.row.id),
+            );
+          else needReload = true;
+        } else {
+          await localDB.operations.bulkDelete(related.map((o) => o.id));
+          if (op.remove && op.error === "conflict" && op.conflict === null) {
+            await localDB.records.delete(
+              recordKey(scope, op.table, op.row.id),
+            );
+            return;
+          }
+          const latest = await localDB.records.get(
+            recordKey(scope, op.table, op.row.id),
+          );
+          const expected =
+            op.error === "conflict" ? n(op.conflict?.revision) : op.expected;
+          const row = { ...(latest?.row ?? op.row), revision: expected + 1 };
+          await localDB.records.put({
+            key: recordKey(scope, op.table, row.id),
+            scope,
+            table: op.table,
+            row,
+          });
+          await localDB.operations.add({
+            ...op,
+            id: crypto.randomUUID(),
+            queuedAt: op.queuedAt,
+            row,
+            expected,
+            error: undefined,
+            conflict: undefined,
+          });
+        }
+      },
+    );
+    await readLocal();
+    if (needReload) await reload();
+    else void flush();
   }
   async function backup() {
     const records = await localDB.records
@@ -566,17 +819,26 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     );
   }
   async function restore(file: File) {
+    if (!scope || identity.current !== scope)
+      throw new Error("Choose an organization");
+    if (role === "viewer")
+      throw new Error("Viewers cannot restore workspace backups");
     const data = parseWorkspaceBackup(
       JSON.parse(await file.text()),
       scope,
       org,
     );
-    if (pending.length) throw new Error("Sync or export existing drafts first");
     await localDB.transaction(
       "rw",
       localDB.records,
       localDB.operations,
       async () => {
+        const existingOps = await localDB.operations
+          .where("scope")
+          .equals(scope)
+          .count();
+        if (existingOps > 0)
+          throw new Error("Sync or export existing drafts first");
         for (const r of data.records) {
           const row = validateRow(r.table, r.row as Row);
           if (row.organization_id !== org)
@@ -594,7 +856,12 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
             throw new Error(
               "Operation belongs to another account or organization",
             );
-          await localDB.operations.put({ ...op, scope, row: op.row as Row });
+          await localDB.operations.put({
+            ...op,
+            scope,
+            row: op.row as Row,
+            conflict: (op.conflict ?? undefined) as Row | null | undefined,
+          });
         }
       },
     );
@@ -655,6 +922,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     ready,
     online,
     error,
+    syncNotice,
+    dismissSyncNotice,
     pending,
     source,
     t: (ar, en) => (lang === "ar" ? ar : en),
@@ -662,12 +931,17 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     save,
     direct,
     substitute,
+    closePeriod,
     selectOrg: (id) => {
       if (!id || id === org) return;
       identity.current = "";
       rowsRef.current = {};
+      retries.current.clear();
+      transientError.current = "";
       setRows({});
       setPending([]);
+      setError("");
+      setSource("");
       setReady(false);
       setOrg(id);
       setRole(s(orgs.find((o) => o.id === id)?.role));
@@ -679,14 +953,34 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     backup,
     restore,
     createOrg,
-    logout: async () => {
+    logout: async (options) => {
+      const currentScope = identity.current;
+      clearOfflineBench();
+      dismissSyncNotice();
+      if (options?.clearLocal && currentScope) {
+        try {
+          await localDB.transaction("rw", localDB.records, localDB.operations, async () => {
+            await localDB.records.where("scope").equals(currentScope).delete();
+            await localDB.operations.where("scope").equals(currentScope).delete();
+          });
+        } catch {
+          // Proceed with sign-out even if IndexedDB cleanup fails.
+        }
+      }
       identity.current = "";
       rowsRef.current = {};
+      retries.current.clear();
+      transientError.current = "";
       setRows({});
       setPending([]);
       setUser("");
       setAccount({ name: "", email: "", initials: "" });
       setOrg("");
+      setOrgs([]);
+      setRole("viewer");
+      setError("");
+      setSource("");
+      setReady(false);
       await client.current?.auth.signOut({ scope: "local" });
       router.replace("/login");
     },

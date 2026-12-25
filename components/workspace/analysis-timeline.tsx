@@ -8,6 +8,7 @@ import {
 } from "@/features/analysis/workbench";
 import { n, s, type Row } from "@/types/workspace";
 import { formatTime } from "@/lib/video/time";
+import { analysisLabel } from "@/features/analysis/labels";
 import { useWorkspace } from "./provider";
 
 export const AnalysisTimeline = ({
@@ -34,7 +35,8 @@ export const AnalysisTimeline = ({
   const w = useWorkspace();
   const [zoom, setZoom] = useState(1),
     [start, setStart] = useState(0);
-  const [isExpanded, setIsExpanded] = useState(false);
+  const [layersPref, setLayersPref] = useState<boolean | null>(null);
+  const isExpanded = layersPref ?? (possessions.length > 0 || clips.length > 0);
   const trackRef = useRef<HTMLDivElement>(null);
   const [trackWidth, setTrackWidth] = useState(0);
   useEffect(() => {
@@ -60,7 +62,12 @@ export const AnalysisTimeline = ({
       document.removeEventListener("focusin", closeOutside);
     };
   }, []);
-  const window = timelineWindow(durationMs, start, zoom);
+  const maxEventMs = events.reduce(
+    (max, e) => (typeof e.timestamp_ms === "number" && Number.isFinite(e.timestamp_ms) ? Math.max(max, e.timestamp_ms) : max),
+    0,
+  );
+  const effectiveDuration = durationMs > 0 ? durationMs : maxEventMs > 0 ? maxEventMs + 5000 : 0;
+  const window = timelineWindow(effectiveDuration, start, zoom);
   const groups = timelineGroups(events, window, trackWidth);
   const left = (ms: number) =>
     `${(100 * (ms - window.start)) / Math.max(1, window.width)}%`;
@@ -77,6 +84,10 @@ export const AnalysisTimeline = ({
       .map((r) => {
         const begin = Math.max(window.start, n(r.start_ms));
         const end = Math.min(window.end, n(r.end_ms ?? timeMs));
+        const laneLabel =
+          lane === "possession"
+            ? w.t("هجمة", "Possession")
+            : w.t("مقطع", "Clip");
         return (
           <button
             key={r.id}
@@ -85,8 +96,8 @@ export const AnalysisTimeline = ({
               left: left(begin),
               width: `${Math.max(0.8, (100 * (end - begin)) / Math.max(1, window.width))}%`,
             }}
-            title={`${s(r.title) || lane} · ${formatTime(n(r.start_ms))}–${r.end_ms == null ? "…" : formatTime(n(r.end_ms))}`}
-            aria-label={`${lane} ${formatTime(n(r.start_ms))}`}
+            title={`${s(r.title) || laneLabel} · ${formatTime(n(r.start_ms))}–${r.end_ms == null ? "…" : formatTime(n(r.end_ms))}`}
+            aria-label={`${laneLabel} ${formatTime(n(r.start_ms))}`}
             onClick={() => onSeek(n(r.start_ms))}
           />
         );
@@ -101,9 +112,10 @@ export const AnalysisTimeline = ({
         <b>{w.t("خط أحداث الفيديو", "Video event timeline")}</b>
         <small>n={events.length}</small>
         <button
+          type="button"
           className="timeline-layers-toggle"
           aria-expanded={isExpanded}
-          onClick={() => setIsExpanded(!isExpanded)}
+          onClick={() => setLayersPref(!isExpanded)}
         >
           {w.t("الهجمات والمقاطع", "Possessions & clips")}
         </button>
@@ -159,8 +171,8 @@ export const AnalysisTimeline = ({
                       left: left(n(e.timestamp_ms)),
                       color: eventColor(e, shots),
                     }}
-                    aria-label={`${formatTime(n(e.timestamp_ms))} · ${s(e.event_type)}`}
-                    title={`${formatTime(n(e.timestamp_ms))} · ${s(e.event_type)}`}
+                    aria-label={`${formatTime(n(e.timestamp_ms))} · ${analysisLabel(s(e.event_type), w.lang)}`}
+                    title={`${formatTime(n(e.timestamp_ms))} · ${analysisLabel(s(e.event_type), w.lang)}`}
                     onClick={() => onEvent(e)}
                   />
                 );
@@ -217,8 +229,10 @@ export const AnalysisTimeline = ({
                           style={{ background: eventColor(event, shots) }}
                           aria-hidden="true"
                         />
-                        <time>{formatTime(n(event.timestamp_ms))}</time>
-                        <span>{s(event.event_type)}</span>
+                        <time>{formatTime(n(event.timestamp_ms))}</time>{" "}
+                        <span>
+                          {analysisLabel(s(event.event_type), w.lang)}
+                        </span>
                       </button>
                     ))}
                   </div>

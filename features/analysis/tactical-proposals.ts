@@ -116,7 +116,10 @@ function motionProposals(report: TrackingReport, corrections: TrackingCorrection
       const gap = left.x - right.x, abs = Math.abs(gap), sign = Math.sign(gap);
       const run = runs.get(key);
       if (!run || i - run.last !== 1 || i - run.start > report.sample_fps * 4) {
-        if (run) diagnostics.pair_window_resets++;
+        if (run) {
+          diagnostics.pair_window_resets++;
+          runs.delete(key);
+        }
         if (abs >= .04) runs.set(key, { start: i, last: i, sign, initialGap: abs, minGap: abs,
           scores: [Math.min(left.score, right.score)], flipped: false });
         continue;

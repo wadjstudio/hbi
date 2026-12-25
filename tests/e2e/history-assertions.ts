@@ -72,7 +72,10 @@ export async function verifyHistoricalEvidence(
   await drawer
     .getByRole("link", { name: "Open source moment", exact: true })
     .click();
-  await expect(page).toHaveURL(new RegExp(href.replace("?", "\\?")));
+  // The first visit compiles the dynamic match route on the development server.
+  await page.waitForURL((url) => url.pathname + url.search === href, {
+    timeout: 90000,
+  });
   await expect(page.getByLabel("Match", { exact: true })).toHaveValue(
     "a0000000-0000-4000-8000-000000000600",
   );

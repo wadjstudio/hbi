@@ -1,9 +1,14 @@
-.session-rail .intelligence-heading h2 {
+.session-rail .intelligence-heading .intelligence-heading-title {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
+  min-width: 0;
 }
-.session-rail .intelligence-heading h2 select {
+.session-rail .intelligence-heading .intelligence-heading-title h2 {
+  margin: 0;
+  white-space: nowrap;
+}
+.session-rail .intelligence-heading .intelligence-heading-title select {
   width: auto;
   min-width: 0;
   max-width: 160px;

@@ -501,11 +501,73 @@ assert.deepEqual(
   ).rows[0],
   { status: "ready", storage_mode: "r2" },
 );
+assert.equal((await db.query("select public.r2_shared_quota_bytes() q")).rows[0].q, 5368709120);
+assert.equal((await db.query(`select public.r2_org_usage_bytes('${ids.org}') u`)).rows[0].u, 1000);
+await db.exec(`select reserve_video_upload('${secondVideo}')`);
+assert.equal((await db.query(`select public.r2_org_usage_bytes('${ids.org}') u`)).rows[0].u, 2000);
+await db.exec(`select release_video_upload('${secondVideo}')`);
+assert.deepEqual(
+  (await db.query(`select status,r2_object_key from videos where id='${secondVideo}'`)).rows[0],
+  { status: "ready", r2_object_key: null },
+);
+assert.equal((await db.query(`select public.r2_org_usage_bytes('${ids.org}') u`)).rows[0].u, 1000);
+await asUser(db, ids.other);
+assert.equal((await db.query(`select public.r2_org_usage_bytes('${ids.org}') u`)).rows[0].u, null);
 await db.exec("reset role;update storage_limits set max_shared_bytes=1500;");
 await asUser(db, ids.user);
 await denied(db, `select reserve_video_upload('${secondVideo}')`);
-console.log("PASS: server-managed R2 key, status, size and quota");
+console.log("PASS: server-managed R2 key, status, size, 5 GiB quota, usage check and release recovery");
 await db.exec("reset role;");
+await asUser(db, ids.user);
+const practiceId = "ac000000-0000-4000-8000-000000000001";
+await db.query("select apply_workspace_change('practice_sessions',$1::jsonb,0,$2)", [
+ JSON.stringify({id:practiceId,organization_id:ids.org,team_id:ids.home,title:"Weekly practice",starts_at:"2026-12-12T16:00:00Z"}),crypto.randomUUID()
+]);
+await denied(db, `insert into practice_sessions(organization_id,team_id,title,starts_at) values('${ids.org}','${ids.outsider}','Invalid',now())`);
+await asUser(db, ids.viewer);
+await denied(db, `insert into bench_marks(organization_id,match_id,period,clock_ms,kind,side) values('${ids.org}','${ids.match}',1,4000,'mark','home')`);
+await asUser(db, ids.other);
+if ((await db.query("select id from practice_sessions")).rows.length) throw Error("Practice session leaked across organizations");
+await db.exec("reset role");
+console.log("PASS: practice sync, cross-organization team reference, bench viewer write and practice isolation");
+await asUser(db, ids.user);
+const benchMatch = crypto.randomUUID(), benchSession = crypto.randomUUID(), benchVideo = crypto.randomUUID(), benchEvent = crypto.randomUUID(), benchMark = crypto.randomUUID();
+await db.exec(`insert into matches(id,organization_id,home_team_id,away_team_id,created_by) values('${benchMatch}','${ids.org}','${ids.home}','${ids.away}','${ids.user}');
+insert into analysis_sessions(id,organization_id,match_id,analyst_id) values('${benchSession}','${ids.org}','${benchMatch}','${ids.user}');`);
+const rosterInput = {id:crypto.randomUUID(),organization_id:ids.org,match_id:benchMatch,player_id:ids.player,team_id:ids.home,side:"home",starting:true};
+const rosterOp = crypto.randomUUID();
+for (let i=0;i<2;i++) await db.query("select apply_workspace_change('match_roster',$1::jsonb,0,$2)", [JSON.stringify(rosterInput),rosterOp]);
+await db.query("select record_substitution($1::jsonb)", [JSON.stringify({id:crypto.randomUUID(),organization_id:ids.org,match_id:benchMatch,analysis_session_id:benchSession,team_id:ids.home,out_player_id:null,in_player_id:ids.player,period:1,clock_ms:0,video_ms:null,position:"CB"})]);
+await db.exec(`insert into videos(id,organization_id,match_id,storage_mode,local_fingerprint,duration_ms,created_by) values('${benchVideo}','${ids.org}','${benchMatch}','local','bench-video',120000,'${ids.user}');
+update analysis_sessions set video_id='${benchVideo}' where id='${benchSession}';
+insert into events(id,organization_id,analysis_session_id,match_id,team_id,actor_player_id,timestamp_ms,period,event_type,created_by) values('${benchEvent}','${ids.org}','${benchSession}','${benchMatch}','${ids.home}','${ids.player}',10000,1,'shot','${ids.user}');
+insert into bench_marks(id,organization_id,match_id,period,clock_ms,kind,side,player_id,event_id,shot_result) values('${benchMark}','${ids.org}','${benchMatch}',1,10000,'goal','home','${ids.player}','${benchEvent}','goal');`);
+await denied(db,`insert into bench_marks(organization_id,match_id,period,clock_ms,kind,side,event_id) values('${ids.org}','${benchMatch}',1,10000,'goal','home','${benchEvent}')`);
+await denied(db,`update bench_marks set event_id='${ids.event}' where id='${benchMark}'`);
+await denied(db,`update bench_marks set player_id='${ids.keeper}' where id='${benchMark}'`);
+await denied(db,`update analysis_sessions set video_id='${ids.video}' where id='${benchSession}'`);
+await db.exec("reset role");
+console.log("PASS: offline roster receipt, video-free substitution, first video attachment, scoped bench evidence and unique canonical link");
+const benchTimes = await db.query("select clock_known, captured_at from bench_marks where id = $1", [benchMark]);
+if (benchTimes.rows[0]?.clock_known !== true || benchTimes.rows[0]?.captured_at !== null)
+  throw new Error("Legacy bench marks must retain their clock and lack a device capture time");
+await asUser(db, ids.user);
+await db.query("select apply_workspace_change('match_roster',$1::jsonb,0,$2)", [JSON.stringify({id:crypto.randomUUID(),organization_id:ids.org,match_id:benchMatch,player_id:ids.keeper,team_id:ids.away,side:"away",starting:true}),crypto.randomUUID()]);
+await db.exec(`
+insert into public.on_court_intervals(organization_id,analysis_session_id,match_id,team_id,player_id,position,period,start_clock_ms) values('${ids.org}','${benchSession}','${benchMatch}','${ids.home}','${ids.player}','CB',2,0),('${ids.org}','${benchSession}','${benchMatch}','${ids.away}','${ids.keeper}','GK',2,1000);`);
+await assert.rejects(db.query("select public.close_period_intervals($1::jsonb)", [JSON.stringify({operation_id:crypto.randomUUID(),organization_id:ids.org,analysis_session_id:benchSession,period:2,end_clock_ms:500})]));
+assert.equal((await db.query(`select count(*)::int n from public.on_court_intervals where analysis_session_id='${benchSession}' and period=2 and end_clock_ms is null`)).rows[0].n, 2);
+const closeOp = crypto.randomUUID();
+const closePayload = JSON.stringify({operation_id:closeOp,organization_id:ids.org,analysis_session_id:benchSession,period:2,end_clock_ms:15000});
+const closeFirst = (await db.query("select public.close_period_intervals($1::jsonb) result", [closePayload])).rows[0].result;
+assert.deepEqual(closeFirst, { status: "applied", closed: 2 });
+const closeRetry = (await db.query("select public.close_period_intervals($1::jsonb) result", [closePayload])).rows[0].result;
+assert.deepEqual(closeRetry, closeFirst);
+assert.equal((await db.query(`select count(*)::int n from public.on_court_intervals where analysis_session_id='${benchSession}' and period=2 and end_clock_ms=15000`)).rows[0].n, 2);
+await asUser(db, ids.other);
+await assert.rejects(db.query("select public.close_period_intervals($1::jsonb)", [JSON.stringify({operation_id:crypto.randomUUID(),organization_id:ids.org,analysis_session_id:benchSession,period:2,end_clock_ms:20000})]));
+await db.exec("reset role");
+console.log("PASS: atomic close_period_intervals, rollback guard, idempotent retry and org isolation");
 const fresh = await initialize();
 await migrate(fresh, migrations);
 console.log("PASS: clean installation");

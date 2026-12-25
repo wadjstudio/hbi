@@ -9,6 +9,8 @@ const nextConfig: NextConfig = {
       : ".next",
   turbopack: { root: process.cwd() },
   allowedDevOrigins: ["127.0.0.1"],
+  // Capture the workstation without Next's development toolbar or its fonts.
+  ...(process.env.HBI_E2E_MODE === "1" ? { devIndicators: false as const } : {}),
   reactStrictMode: true,
   poweredByHeader: false,
   typescript:
@@ -33,6 +35,11 @@ const nextConfig: NextConfig = {
           {
             key: "Strict-Transport-Security",
             value: "max-age=63072000; includeSubDomains; preload",
+          },
+          {
+            key: "Content-Security-Policy-Report-Only",
+            value:
+              "default-src 'self'; script-src 'self' 'unsafe-inline' https://www.youtube.com https://s.ytimg.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; media-src 'self' blob: https://*.r2.cloudflarestorage.com; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://*.r2.cloudflarestorage.com https://www.wikidata.org https://*.wikipedia.org; frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none';",
           },
         ],
       },

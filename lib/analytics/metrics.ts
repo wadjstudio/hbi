@@ -3,7 +3,11 @@ export function ratio(a: number, b: number): number | null {
   return b > 0 ? a / b : null;
 }
 export function reviewedShotAttempts(shots: Row[]) {
-  return shots.filter((r) => !r.review_required && r.result !== "unknown");
+  return shots.filter(
+    (r) =>
+      !r.review_required &&
+      ["goal", "save", "miss", "blocked"].includes(s(r.result)),
+  );
 }
 export function shotSummary(shots: Row[]) {
   const reviewed = reviewedShotAttempts(shots);

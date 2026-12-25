@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { EgyptTeamDirectory } from "./egypt-team-directory";
 import { useState } from "react";
 import { canWrite } from "@/lib/permissions/roles";
 import { useWorkspace } from "./provider";
@@ -11,6 +12,7 @@ import {
   rowLabel,
   type Field,
 } from "./controls";
+import { matchDate, teamName } from "@/features/matches/coach-schedule";
 import { s, positions, type Row, type Table } from "@/types/workspace";
 export const entityFields: Partial<Record<Table, Field[]>> = {
   team_players: [
@@ -148,11 +150,12 @@ export const entityFields: Partial<Record<Table, Field[]>> = {
 export function matchLabel(row: Row, teams: Row[]) {
   return `${rowLabel(teams.find((t) => t.id === row.home_team_id) ?? { ...row, name: "?" })} — ${rowLabel(teams.find((t) => t.id === row.away_team_id) ?? { ...row, name: "?" })}`;
 }
-export function Entities({ table, title }: { table: Table; title: string }) {
+export function Entities({ table, title, rows }: { table: Table; title: string; rows?: Row[] }) {
   const w = useWorkspace(),
     a = useAction();
   const [editing, setEditing] = useState<Row | null | undefined>(undefined);
   const fields = entityFields[table] ?? [];
+  const records = rows ?? w.list(table);
   const link = (r: Row) =>
     table === "matches"
       ? `/matches/${r.id}`
@@ -179,6 +182,7 @@ export function Entities({ table, title }: { table: Table; title: string }) {
         </button>
       }
     >
+      {table === "teams" && <EgyptTeamDirectory/>}
       {editing !== undefined && (
         <EntityEditor
           key={editing?.id ?? "new"}
@@ -189,7 +193,7 @@ export function Entities({ table, title }: { table: Table; title: string }) {
         />
       )}
       {a.error && <Notice>{a.error}</Notice>}
-      {!w.list(table).length && (
+      {!records.length && (
         <Notice>
           {w.t(
             "لا توجد بيانات بعد. أضف أول سجل.",
@@ -198,20 +202,22 @@ export function Entities({ table, title }: { table: Table; title: string }) {
         </Notice>
       )}
       <div className="entity-list">
-        {w.list(table).map((r) => (
+        {(table==="teams"? [...records].sort((a,b)=>Number(Boolean(b.is_own_team))-Number(Boolean(a.is_own_team))):records).map((r) => (
           <article key={r.id}>
             <div>
               {link(r) ? (
                 <Link href={link(r)}>
                   {table === "matches"
-                    ? matchLabel(r, w.list("teams"))
+                    ? [r.home_team_id,r.away_team_id].map(id=>teamName(w.list("teams").find(team=>team.id===id),w.lang)).join(" — ")
                     : rowLabel(r)}
                 </Link>
               ) : (
-                <b>{rowLabel(r)}</b>
+                <b>{table === "team_players" ? rowLabel(w.list("players").find(p=>p.id===r.player_id) ?? r) : rowLabel(r)}</b>
               )}
               <small>
-                {s(r.primary_position || r.starts_at || r.description)}
+                {table==="players" && s(r.external_ref).startsWith("tanta26:review:") ? w.t("راجع تهجئة الاسم","Check name spelling") : table==="teams" && r.is_own_team ? w.t("فريقنا","Our team") : table==="matches"?[
+                  matchDate(r.starts_at,w.lang),s(r.venue),r.home_score!=null&&r.away_score!=null?`${r.home_score} – ${r.away_score}`:""
+                ].filter(Boolean).join(" · "):s(r.primary_position || r.starts_at || r.description)}
               </small>
             </div>
             <div className="toolbar">

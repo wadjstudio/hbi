@@ -84,3 +84,35 @@ it("retains local file access while disabling online attachment for offline and 
   fireEvent.click(official);
   expect(view.onOnline).not.toHaveBeenCalled();
 });
+it("exposes Add another video only when linked and writable", () => {
+  const onNewFile = vi.fn();
+  const view = render(
+    <VideoSourceSettings
+      onFile={vi.fn()}
+      onNewFile={onNewFile}
+      onOnline={vi.fn()}
+      layoutControls={null}
+      isLinked
+      isReference={false}
+      isBusy={false}
+    />,
+  );
+  const second = new File(["second"], "half2.mp4", { type: "video/mp4" });
+  fireEvent.change(screen.getByLabelText("Add another video"), {
+    target: { files: [second] },
+  });
+  expect(onNewFile).toHaveBeenCalledWith(second);
+  workspace.role = "viewer";
+  view.rerender(
+    <VideoSourceSettings
+      onFile={vi.fn()}
+      onNewFile={onNewFile}
+      onOnline={vi.fn()}
+      layoutControls={null}
+      isLinked
+      isReference={false}
+      isBusy={false}
+    />,
+  );
+  expect(screen.queryByLabelText("Add another video")).toBeNull();
+});

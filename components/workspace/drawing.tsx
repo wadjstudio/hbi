@@ -1,5 +1,5 @@
 "use client";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import {
   Circle,
   MousePointer2,
@@ -18,11 +18,13 @@ export const DrawingEditor = ({
   onChange,
   overlay = false,
   editable = true,
+  aspectRatio,
 }: {
   objects: Drawing[];
   onChange: (objects: Drawing[]) => void;
   overlay?: boolean;
   editable?: boolean;
+  aspectRatio?: number;
 }) => {
   const w = useWorkspace();
   const markerId = useId().replaceAll(":", "");
@@ -31,6 +33,10 @@ export const DrawingEditor = ({
     [color, setColor] = useState<string>(brand.colors.cyan),
     [selected, setSelected] = useState(""),
     [isSelectMode, setSelectMode] = useState(false);
+  const draggedRef = useRef(false);
+  const vbHeight = 500;
+  const vbRatio = Number.isFinite(aspectRatio) && (aspectRatio ?? 0) > 0 ? aspectRatio! : overlay ? 16 / 9 : 2;
+  const vbWidth = Math.round(vbHeight * vbRatio);
   const tools = [
     { kind: "player", ar: "لاعب", en: "Player", Icon: UserRound },
     { kind: "ball", ar: "كرة", en: "Ball", Icon: Circle },
@@ -191,12 +197,16 @@ export const DrawingEditor = ({
         </div>
       )}
       <svg
-        viewBox="0 0 1000 500"
-        preserveAspectRatio="none"
+        viewBox={`0 0 ${vbWidth} ${vbHeight}`}
+        preserveAspectRatio="xMidYMid meet"
         className="drawing-surface"
         role="img"
-        aria-label="Tactical drawing"
+        aria-label={w.t("رسم تكتيكي", "Tactical drawing")}
         onClick={(e) => {
+          if (draggedRef.current) {
+            draggedRef.current = false;
+            return;
+          }
           if (!editable || isSelectMode) return;
           const p = point(e);
           onChange([
@@ -228,18 +238,18 @@ export const DrawingEditor = ({
         </defs>
         {!overlay && (
           <>
-            <rect width="1000" height="500" fill="#102a36" />
+            <rect width={vbWidth} height={vbHeight} fill="#102a36" />
             <rect
               x="5"
               y="5"
-              width="990"
-              height="490"
+              width={vbWidth - 10}
+              height={vbHeight - 10}
               fill="none"
               stroke="#78919f"
             />
-            <line x1="500" x2="500" y1="5" y2="495" stroke="#78919f" />
+            <line x1={vbWidth / 2} x2={vbWidth / 2} y1="5" y2={vbHeight - 5} stroke="#78919f" />
             <path
-              d="M5 85 A165 165 0 0 1 5 415 M995 85 A165 165 0 0 0 995 415"
+              d={`M5 85 A165 165 0 0 1 5 415 M${vbWidth - 5} 85 A165 165 0 0 0 ${vbWidth - 5} 415`}
               fill="none"
               stroke="#78919f"
             />
@@ -255,6 +265,7 @@ export const DrawingEditor = ({
             }}
             onPointerDown={(e) => {
               if (editable) {
+                draggedRef.current = false;
                 e.currentTarget.setPointerCapture(e.pointerId);
                 selectObject(o);
               }
@@ -262,6 +273,7 @@ export const DrawingEditor = ({
             onPointerMove={(e) => {
               if (!editable || !e.currentTarget.hasPointerCapture(e.pointerId))
                 return;
+              draggedRef.current = true;
               const rect =
                 e.currentTarget.ownerSVGElement!.getBoundingClientRect();
               const x = Math.max(
@@ -281,8 +293,8 @@ export const DrawingEditor = ({
           >
             {editable && selected === o.id && (
               <circle
-                cx={o.x * 1000}
-                cy={o.y * 500}
+                cx={o.x * vbWidth}
+                cy={o.y * vbHeight}
                 r="30"
                 fill="none"
                 stroke="white"
@@ -292,8 +304,8 @@ export const DrawingEditor = ({
             )}
             {o.kind === "player" || o.kind === "ball" ? (
               <circle
-                cx={o.x * 1000}
-                cy={o.y * 500}
+                cx={o.x * vbWidth}
+                cy={o.y * vbHeight}
                 r={o.kind === "ball" ? 10 : 23}
                 fill={o.color}
                 stroke={selected === o.id ? "white" : "#0a1017"}
@@ -301,8 +313,8 @@ export const DrawingEditor = ({
               />
             ) : o.kind === "zone" ? (
               <rect
-                x={o.x * 1000}
-                y={o.y * 500}
+                x={o.x * vbWidth}
+                y={o.y * vbHeight}
                 width="100"
                 height="60"
                 fill={o.color}
@@ -312,7 +324,7 @@ export const DrawingEditor = ({
             ) : o.kind === "arrow" || o.kind === "path" ? (
               <>
                 <path
-                  d={`M${o.x * 1000} ${o.y * 500} ${o.kind === "path" ? "Q" + ((o.x + (o.x2 ?? o.x)) / 2) * 1000 + " " + (o.y * 500 - 40) : "L"} ${(o.x2 ?? o.x + 0.1) * 1000} ${(o.y2 ?? o.y + 0.05) * 500}`}
+                  d={`M${o.x * vbWidth} ${o.y * vbHeight} ${o.kind === "path" ? "Q" + ((o.x + (o.x2 ?? o.x)) / 2) * vbWidth + " " + (o.y * vbHeight - 40) : "L"} ${(o.x2 ?? o.x + 0.1) * vbWidth} ${(o.y2 ?? o.y + 0.05) * vbHeight}`}
                   fill="none"
                   stroke={o.color}
                   strokeWidth="5"
@@ -321,22 +333,53 @@ export const DrawingEditor = ({
                   }
                 />
                 <circle
-                  cx={(o.x2 ?? o.x + 0.1) * 1000}
-                  cy={(o.y2 ?? o.y + 0.05) * 500}
-                  r="6"
+                  cx={(o.x2 ?? o.x + 0.1) * vbWidth}
+                  cy={(o.y2 ?? o.y + 0.05) * vbHeight}
+                  r={editable && selected === o.id ? 10 : 6}
                   fill={o.color}
+                  stroke={editable && selected === o.id ? "white" : undefined}
+                  strokeWidth={editable && selected === o.id ? 2 : undefined}
+                  style={{ cursor: editable ? "crosshair" : "default" }}
+                  onPointerDown={(e) => {
+                    if (!editable) return;
+                    e.stopPropagation();
+                    draggedRef.current = true;
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    selectObject(o);
+                  }}
+                  onPointerMove={(e) => {
+                    if (!editable || !e.currentTarget.hasPointerCapture(e.pointerId))
+                      return;
+                    e.stopPropagation();
+                    draggedRef.current = true;
+                    const rect = e.currentTarget.ownerSVGElement!.getBoundingClientRect();
+                    const x2 = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+                    const y2 = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+                    onChange(objects.map((r) => (r.id === o.id ? { ...r, x2, y2 } : r)));
+                  }}
                 />
               </>
+            ) : o.kind === "text" && !o.label.trim() ? (
+              <rect
+                x={o.x * vbWidth - 28}
+                y={o.y * vbHeight - 14}
+                width="56"
+                height="28"
+                rx="6"
+                fill="rgba(7, 17, 26, 0.72)"
+                stroke={o.color}
+                strokeDasharray="4 3"
+              />
             ) : null}
             <text
-              x={o.x * 1000}
-              y={o.y * 500 + 5}
+              x={o.x * vbWidth}
+              y={o.y * vbHeight + 5}
               fill={o.kind === "player" ? "#07101a" : o.color}
               textAnchor="middle"
               fontSize="20"
               fontWeight="bold"
             >
-              {o.label}
+              {o.label.trim() || (o.kind === "text" && editable ? w.t("نص", "Text") : "")}
             </text>
           </g>
         ))}

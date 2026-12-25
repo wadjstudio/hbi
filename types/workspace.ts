@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { coachingContracts } from "@/features/analysis/coaching-contracts";
 import { videoInput } from "@/features/video/source";
 import {
   shotInput,
@@ -6,6 +7,7 @@ import {
   intervalInput,
 } from "@/features/analysis/contracts";
 export const tables = [
+  "practice_sessions", "practice_blocks", "practice_attendance", "development_goals", "bench_marks",
   "team_players",
   "teams",
   "seasons",
@@ -74,6 +76,7 @@ export const drawingSchema = z.object({
 export type Drawing = z.infer<typeof drawingSchema>;
 export function validateRow(table: Table, input: Row): Row {
   const row = rowSchema.parse(input) as Row;
+  if (Object.hasOwn(coachingContracts,table)) coachingContracts[table as keyof typeof coachingContracts].parse(row);
   if (["events", "possessions", "clips", "video_annotations"].includes(table)) {
     const start = n(row[table === "events" ? "timestamp_ms" : "start_ms"]);
     z.number().int().nonnegative().parse(start);
@@ -105,6 +108,8 @@ export const backupSchema = z.object({
       expected: z.number().int().nonnegative(),
       remove: z.boolean(),
       rpc: z.enum(["record_substitution"]).optional(),
+      error: z.string().optional(),
+      conflict: rowSchema.nullable().optional(),
     }),
   ),
 });

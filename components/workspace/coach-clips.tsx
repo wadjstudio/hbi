@@ -59,6 +59,14 @@ export function CoachClips({ scope, timeMs, isAvailable, captureTime, onSeek }: 
         <div className="toolbar">
           <button type="button" disabled={!canClip || !isAvailable || action.busy} onClick={() => mark(setStart)}>{w.t("حدد البداية هنا", "Mark start here")}</button>
           <button type="button" disabled={!canClip || !isAvailable || action.busy} onClick={() => mark(setEnd)}>{w.t("حدد النهاية هنا", "Mark end here")}</button>
+          <button type="button" disabled={!canClip || !isAvailable || action.busy} onClick={() => {
+            try {
+              const at = Math.round(captureTime());
+              setStart(String(Math.max(0, at - 8000) / 1000));
+              setEnd(String(Math.min(duration, at + 4000) / 1000));
+              setMessage("");
+            } catch (e) { run(async () => { throw e; }); }
+          }}>{w.t("حول موضع التشغيل (−8/+4ث)", "Around playhead (−8/+4s)")}</button>
           <button type="submit" disabled={!canClip || !range || !title.trim() || action.busy}>{w.t("حفظ اللقطة", "Save clip")}</button>
         </div>
         {!range && duration > 0 && <p className="notice">{w.t("النهاية يجب أن تأتي بعد البداية وداخل مدة المصدر.", "The end must follow the start and remain inside the source duration.")}</p>}
@@ -81,7 +89,7 @@ export function CoachClips({ scope, timeMs, isAvailable, captureTime, onSeek }: 
       {clips.length > 0 && !matchingClips.length && <p className="notice">{w.t("لا توجد لقطات تطابق البحث الحالي.", "No clips match the current search.")}</p>}
       {excluded > 0 && <p className="notice">{excluded} {w.t("لقطات تحتاج مراجعة ارتباط المباراة أو حدود الزمن؛ لا يمكن إضافتها للاجتماع من هنا.", "clips need match-link or time-range review; they cannot be added to the meeting here.")}</p>}
       <div className="entity-list">{matchingClips.map((clip) => <article key={clip.id}>
-        <strong>{s(clip.title)}</strong><span dir="ltr">{formatTime(Number(clip.start_ms))} → {formatTime(Number(clip.end_ms))}</span>
+        <Link href={`/training?clip=${clip.id}`}>{w.t("درّب الفريق على هذه الحالة","Train this situation")}</Link><strong>{s(clip.title)}</strong><span dir="ltr">{formatTime(Number(clip.start_ms))} → {formatTime(Number(clip.end_ms))}</span>
         <div className="toolbar"><button type="button" disabled={!isAvailable} onClick={() => onSeek(Number(clip.start_ms))}>{w.t("افتح البداية", "Open start")} · {s(clip.title)}</button>
           <button type="button" disabled={!isAvailable} onClick={() => onSeek(Math.max(Number(clip.start_ms), Number(clip.end_ms) - 1))}>{w.t("افتح النهاية", "Open end")} · {s(clip.title)}</button>
           <button type="button" disabled={!canMeeting || !meeting || action.busy} onClick={() => run(async () => {

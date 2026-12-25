@@ -1,7 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 export const verifyBrandHeader = async (page: Page, width: number) => {
   const links = page.getByRole("link", {
-    name: "SESEN — Sports Intelligence",
+    name: "SESEN — Handball Intelligence",
     exact: true,
   });
   await expect(links).toHaveCount(1);

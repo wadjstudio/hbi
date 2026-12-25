@@ -48,10 +48,14 @@ export const verifyTypography = async (page: Page) => {
       ),
     ).toBe(true);
   }
-  expect(requests.length).toBeGreaterThan(0);
   const origin = new URL(page.url()).origin;
+  // Next dev requests its own local toolbar font independently of the page.
+  const inspector = new URL("/__nextjs_font/geist-latin.woff2", origin).href;
+  const dev = !["production", "pages"].includes(process.env.HBI_E2E_SERVER_MODE ?? "");
+  const appRequests = requests.filter((url) => !dev || url !== inspector);
+  expect(appRequests.length).toBeGreaterThan(0);
   expect(
-    requests.every(
+    appRequests.every(
       (url) =>
         new URL(url).origin === origin &&
         new URL(url).pathname.startsWith("/fonts/"),

@@ -1,0 +1,16 @@
+button.submit {
+  width: 100%;
+  min-height: 48px;
+  padding: .625rem 1rem;
+  border: 1px solid transparent;
+  border-radius: .75rem;
+  background: var(--intel-cyan, #11d3d7);
+  color: #071316;
+  font-weight: 800;
+}
+button.submit:hover:not(:disabled) { filter: brightness(1.08); }
+button.submit:disabled { opacity: .65; }
+button.submit:focus-visible {
+  outline: 2px solid var(--intel-cyan, #11d3d7);
+  outline-offset: 3px;
+}

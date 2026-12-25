@@ -9,6 +9,7 @@ import { verifyEventFeed } from "./event-feed-assertions";
 import { verifyAnnotations } from "./annotation-assertions";
 import { verifyReview } from "./review-assertions";
 import { verifyPresentation } from "./presentation-assertions";
+import { openPopulatedConsole } from "./open-populated-console";
 import { verifyHeaderDetails } from "./header-details-assertions";
 import { verifyBrandHeader } from "./brand-header-assertions";
 import { verifyTransport } from "./transport-assertions";
@@ -37,6 +38,8 @@ test("analysis console supports resizing, focus, keyboard tabs and narrow screen
   await page.getByLabel("Email").fill("coach@example.test");
   await page.getByLabel("Password").fill("test-password");
   await page.getByRole("button", { name: "Enter SESEN" }).click();
+  // A cold Windows dev server compiles /overview after login before loading the club.
+  await page.waitForURL(/\/overview$/, { timeout: 240000 });
   await expect(page.getByText("HBI Test Club").first()).toBeAttached({
     timeout: 90000,
   });
@@ -216,6 +219,28 @@ test("analysis console supports resizing, focus, keyboard tabs and narrow screen
   await expect(page.locator("#match-header-slot")).toContainText(
     "VISUAL TEST DATA",
   );
+  if (process.env.HBI_VISUAL_MATCH) {
+    const originalViewport = page.viewportSize()!;
+    await page.setViewportSize({ width: 1672, height: 941 });
+    await page.locator("video").evaluate(async (video: HTMLVideoElement) => {
+      video.pause();
+      if (video.readyState < 2) {
+        await new Promise<void>((resolve) =>
+          video.addEventListener("loadeddata", () => resolve(), { once: true }),
+        );
+      }
+      const target = Math.min(12, video.duration / 2);
+      if (Math.abs(video.currentTime - target) > 0.05) {
+        await new Promise<void>((resolve) => {
+          video.addEventListener("seeked", () => resolve(), { once: true });
+          video.currentTime = target;
+        });
+      }
+    });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.screenshot({ path: testInfo.outputPath("reference-first-screen.png") });
+    await page.setViewportSize(originalViewport);
+  }
   const shotTrend = page.getByTestId("shot-efficiency-trend");
   await verifyEfficiencyCards(page);
   await verifySessionStatistics(page);
@@ -503,6 +528,12 @@ test("analysis console supports resizing, focus, keyboard tabs and narrow screen
     fullPage: true,
   });
   await verifyReview(page);
-  if (process.env.HBI_VISUAL_MATCH) await verifyPresentation(page);
   await verifyHeaderDetails(page, request);
+});
+
+test("coach presents a linked meeting from the populated match console", async ({ page, request }) => {
+  test.skip(!process.env.HBI_VISUAL_MATCH, "Requires local match footage");
+  test.setTimeout(600000);
+  await openPopulatedConsole(page, request);
+  await verifyPresentation(page);
 });

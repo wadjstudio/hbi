@@ -48,12 +48,19 @@ export function loadYouTubeAPI() {
   if (loading) return loading;
   loading = new Promise<YouTubeAPI>((resolve, reject) => {
     const previous = window.onYouTubeIframeAPIReady;
-    const timeout = window.setTimeout(() => {
+    const script = document.createElement("script");
+    const cleanup = () => {
+      window.onYouTubeIframeAPIReady = previous;
+      script.remove();
       loading = undefined;
+    };
+    const timeout = window.setTimeout(() => {
+      cleanup();
       reject(new Error("YouTube player timed out; check connection and retry"));
     }, 20000);
     window.onYouTubeIframeAPIReady = () => {
       clearTimeout(timeout);
+      window.onYouTubeIframeAPIReady = previous;
       previous?.();
       if (window.YT?.Player) resolve(window.YT);
       else {
@@ -65,14 +72,12 @@ export function loadYouTubeAPI() {
       "script[data-hbi-youtube]",
     );
     if (old) old.remove();
-    const script = document.createElement("script");
     script.src = "https://www.youtube.com/iframe_api";
     script.async = true;
     script.dataset.hbiYoutube = "true";
     script.onerror = () => {
       clearTimeout(timeout);
-      loading = undefined;
-      script.remove();
+      cleanup();
       reject(new Error("Unable to load YouTube player"));
     };
     document.head.appendChild(script);

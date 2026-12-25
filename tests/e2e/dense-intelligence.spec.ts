@@ -1,4 +1,5 @@
 import { test, expect } from "./fixture";
+import { openPopulatedConsole } from "./open-populated-console";
 import { verifyIntelligenceLayout } from "./intelligence-chart-assertions";
 import { verifyPlayerLists } from "./player-list-assertions";
 
@@ -12,51 +13,7 @@ test("dense tactical intelligence retains the reference composition and all scop
     !process.env.HBI_VISUAL_MATCH,
     "Requires explicitly supplied local footage",
   );
-  await page.setViewportSize({ width: 1672, height: 941 });
-  await page.goto("/login");
-  await page.getByLabel("Email").fill("coach@example.test");
-  await page.getByLabel("Password").fill("test-password");
-  await page.getByRole("button", { name: "Enter SESEN" }).click();
-  await expect(page.getByText("HBI Test Club").first()).toBeAttached({
-    timeout: 90000,
-  });
-  await page.getByRole("button", { name: "English", exact: true }).click();
-  await page.getByRole("link", { name: "Video Lab", exact: true }).click();
-  const match = "50000000-0000-4000-8000-000000000001";
-  await page.getByLabel("Match", { exact: true }).selectOption(match);
-  await page
-    .getByLabel("Select local video", { exact: false })
-    .setInputFiles(process.env.HBI_VISUAL_MATCH!);
-  const mock = `http://127.0.0.1:${process.env.HBI_MOCK_PORT || 54329}`;
-  await expect
-    .poll(async () => {
-      const rows = (await (
-        await request.get(`${mock}/rest/v1/analysis_sessions`)
-      ).json()) as {
-        match_id: string;
-        is_primary: boolean;
-        video_id: string | null;
-      }[];
-      return rows.some(
-        (row) => row.match_id === match && row.is_primary && row.video_id,
-      );
-    })
-    .toBe(true);
-  expect(
-    (
-      await request.post(`${mock}/test/console-data`, { data: { dense: true } })
-    ).ok(),
-  ).toBe(true);
-  await page.reload();
-  await page.getByLabel("Match", { exact: true }).selectOption(match);
-  await page
-    .getByLabel(/Select local video|Relink/)
-    .setInputFiles(process.env.HBI_VISUAL_MATCH!);
-  await expect
-    .poll(() =>
-      page.locator("video").evaluate((v: HTMLVideoElement) => v.readyState),
-    )
-    .toBeGreaterThanOrEqual(2);
+  await openPopulatedConsole(page, request, true);
   // A decoded paused video may not have painted its initial frame. Capture a known
   // source moment only after Chrome reports that the seeked frame reached the compositor.
   await page.locator("video").evaluate(

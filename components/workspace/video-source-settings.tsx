@@ -1,22 +1,26 @@
 "use client";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { Settings2, X } from "lucide-react";
 import { canWrite } from "@/lib/permissions/roles";
 import { useWorkspace } from "./provider";
 
 export const VideoSourceSettings = ({
   layoutControls,
+  fileInputRef,
   isLinked,
   isReference,
   isBusy,
   onFile,
+  onNewFile,
   onOnline,
 }: {
   layoutControls: ReactNode;
+  fileInputRef?: Ref<HTMLInputElement>;
   isLinked: boolean;
   isReference: boolean;
   isBusy: boolean;
   onFile: (file: File) => void;
+  onNewFile?: (file: File) => void;
   onOnline: (url: string) => void;
 }) => {
   const w = useWorkspace();
@@ -76,14 +80,31 @@ export const VideoSourceSettings = ({
             ? w.t("إعادة ربط", "Relink")
             : w.t("اختيار فيديو محلي", "Select local video")}
           <input
+            ref={fileInputRef}
             type="file"
             accept="video/*"
             onChange={(event) => {
               const file = event.target.files?.[0];
+              event.target.value = "";
               if (file) onFile(file);
             }}
           />
         </label>
+        {isLinked && onNewFile && canWrite(w.role, "videos") && (
+          <label className="file-button">
+            {w.t("إضافة فيديو جديد", "Add another video")}
+            <input
+              type="file"
+              accept="video/*"
+              disabled={isBusy}
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = "";
+                if (file) onNewFile(file);
+              }}
+            />
+          </label>
+        )}
         <small>
           {w.t(
             "الفيديو المحلي يبقى على جهازك. إعادة الربط تتحقق من الملف قبل استخدام التحليل المحفوظ.",

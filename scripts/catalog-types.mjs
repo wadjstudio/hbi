@@ -75,7 +75,7 @@ export async function generateTypes(db) {
   }
   output += "}; Functions: {\n";
   for (const f of functions.filter((f) => f.return_type !== "trigger")) {
-    output += `${q(f.name)}:{Args:{`;
+    output += `${q(f.name)}:{Args:${f.args.length ? "{" : "Record<string,never>"}`;
     for (const [i, arg] of f.args.entries())
       output += `${q(arg.name || `arg${i}`)}${i >= f.args.length - f.defaults ? "?" : ""}:${type(arg.type)};`;
     const returns = f.outputs.length
@@ -83,7 +83,7 @@ export async function generateTypes(db) {
         f.outputs.map((arg) => `${q(arg.name)}:${type(arg.type)};`).join("") +
         "}"
       : type(f.return_type);
-    output += `};Returns:${returns}${f.setof ? "[]" : ""};};\n`;
+    output += `${f.args.length ? "}" : ""};Returns:${returns}${f.setof ? "[]" : ""};};\n`;
   }
   output += "}; Enums: {\n";
   for (const [name, t] of enumMap) output += `${q(name)}:${t};\n`;

@@ -156,7 +156,17 @@ export const AnnotationLibrary = ({
                   <button
                     type="button"
                     disabled={!isCanEdit}
-                    onClick={() => onRemove(row)}
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          w.t(
+                            "حذف هذه الطبقة؟",
+                            "Delete this annotation layer?",
+                          ),
+                        )
+                      )
+                        onRemove(row);
+                    }}
                   >
                     <Trash2 size={15} aria-hidden="true" />
                     {w.t("حذف", "Delete")}

@@ -48,8 +48,7 @@ export function SessionAnalysisRail({
   const w = useWorkspace();
   const tid = teams.some((team) => team.id === focusTeam)
     ? focusTeam
-    : teams[1]?.id || teams[0]?.id || "";
-  const team = teams.find((team) => team.id === tid);
+    : teams[0]?.id || teams[1]?.id || "";
   const sample = events.filter((event) => event.team_id === tid),
     ids = new Set(sample.map((e) => e.id));
   const attempts = shots.filter((shot) => ids.has(s(shot.event_id))),
@@ -120,11 +119,8 @@ export function SessionAnalysisRail({
     >
       <header className="intelligence-heading">
         <BrandMark size={30} />
-        <h2
-          aria-label={`${w.t("التحليل", "Intelligence")} — ${team ? rowLabel(team) : w.t("اختر فريقًا", "Choose team")}`}
-          title={`${w.t("التحليل", "Intelligence")} — ${team ? rowLabel(team) : w.t("اختر فريقًا", "Choose team")}`}
-        >
-          {w.t("التحليل", "Intelligence")} —{" "}
+        <div className="intelligence-heading-title">
+          <h2>{w.t("التحليل", "Intelligence")}</h2>
           <select
             aria-label={w.t("الفريق محل التحليل", "Intelligence team")}
             value={tid}
@@ -136,7 +132,7 @@ export function SessionAnalysisRail({
               </option>
             ))}
           </select>
-        </h2>
+        </div>
         <IntelligenceSample
           summary={summary}
           sampleSize={sample.length}

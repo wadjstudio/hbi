@@ -94,7 +94,7 @@ it("opens the exact clustered event and closes with Escape, focus departure and 
   const details = summary.closest("details")!;
   expect(summary.classList.contains("selected")).toBe(true);
   details.open = true;
-  const choices = screen.getAllByRole("button", { name: /0:01.*shot/ });
+  const choices = screen.getAllByRole("button", { name: /0:01.*shot/i });
   fireEvent.click(choices[1]!);
   expect(onEvent).toHaveBeenCalledExactlyOnceWith(events[1]);
   expect(details.open).toBe(false);

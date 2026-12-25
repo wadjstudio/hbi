@@ -1,4 +1,5 @@
-import { VideoWorkspace } from "@/components/workspace/video-workspace";
+import { MatchEntry } from "@/components/workspace/match-preparation";
+import { Bench } from "@/components/workspace/bench";
 export default async function Page({
   params,
   searchParams,
@@ -7,6 +8,7 @@ export default async function Page({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const [{ id }, query] = await Promise.all([params, searchParams]);
+  if (query.mode === "bench") return <Bench matchId={id} />;
   const event = typeof query.event === "string" ? query.event : "";
   const session = typeof query.session === "string" ? query.session : "";
   const position =
@@ -14,12 +16,16 @@ export default async function Page({
       ? Number(query.at)
       : 0;
   const at = Number.isSafeInteger(position) ? position : 0;
+  const tab = query.tab === "events" || query.tab === "clips" ? query.tab : "analytics";
   return (
-    <VideoWorkspace
-      key={`${id}:${event}:${session}:${at}:${query.edit === "1" ? "edit" : "view"}`}
+    <MatchEntry
+      key={`${id}:${tab}:${event}:${session}:${at}:${query.edit === "1" ? "edit" : "view"}`}
       matchId={id}
       initialSession={session}
       initialTimeMs={at}
+      initialTab={tab}
+      forcePreparation={query.prepare === "1"}
+      forceAnalysis={query.mode === "analysis" || Boolean(query.at || query.tab || query.event || query.session || query.edit)}
     />
   );
 }

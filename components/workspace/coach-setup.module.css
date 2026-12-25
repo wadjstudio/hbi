@@ -1,0 +1,9 @@
+.setup { border-inline-start: 3px solid #e3b868; padding: clamp(1rem,3vw,2rem); background: linear-gradient(120deg,#11292e,#081218 75%); }
+.setup fieldset { border:0; min-width:0; padding:0; margin:0; }
+.steps { display:flex; gap:.5rem; list-style:none; padding:0; margin:1rem 0; }
+.steps li { flex:1; padding-block:.5rem; border-block-start:3px solid #39505a; color:#bac7cb; }
+.steps li[aria-current] { border-color:#38d6c9; color:#f4fffe; }
+.setup button,.setup input,.setup select { min-height:44px; }
+.setup img { object-fit:contain; }
+.setup :global(.team-monogram) { display:grid; place-items:center; width:64px; height:72px; }
+.setup header { display:flex; align-items:center; justify-content:space-between; }

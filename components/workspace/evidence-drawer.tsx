@@ -9,6 +9,7 @@ import { useWorkspace } from "./provider";
 import { Notice, rowLabel, useAction } from "./controls";
 import { evidenceSource } from "@/features/analysis/intelligence-scope";
 import { getLocalSource } from "@/lib/video/local-sources";
+import { analysisLabel } from "@/features/analysis/labels";
 import { matchLabel } from "./entities";
 
 export function EvidenceDrawer({
@@ -32,7 +33,8 @@ export function EvidenceDrawer({
     a = useAction(),
     ref = useRef<HTMLDialogElement>(null),
     titleId = useId();
-  const [meeting, setMeeting] = useState("");
+  const [meeting, setMeeting] = useState(""),
+    [feedback, setFeedback] = useState("");
   const open = selection !== null;
   useEffect(() => {
     const dialog = ref.current;
@@ -48,7 +50,15 @@ export function EvidenceDrawer({
     const items = w
       .list("presentation_items")
       .filter((item) => item.presentation_id === meeting);
-    if (items.some((item) => item.clip_id === clip.id)) return;
+    if (items.some((item) => item.clip_id === clip.id)) {
+      setFeedback(
+        w.t(
+          "المقطع موجود بالفعل في هذا الاجتماع.",
+          "Clip is already in this meeting.",
+        ),
+      );
+      return;
+    }
     await w.save("presentation_items", {
       presentation_id: meeting,
       clip_id: clip.id,
@@ -56,6 +66,9 @@ export function EvidenceDrawer({
       speaker_note: s(event.note),
       autoplay: false,
     });
+    setFeedback(
+      w.t("تمت إضافة المقطع إلى الاجتماع.", "Clip added to the meeting."),
+    );
   }
   return (
     <dialog
@@ -67,7 +80,9 @@ export function EvidenceDrawer({
     >
       <header>
         <div>
-          <span className="hbi-kicker">VIDEO EVIDENCE</span>
+          <span className="hbi-kicker">
+            {w.t("أدلة الفيديو", "VIDEO EVIDENCE")}
+          </span>
           <h2 id={titleId}>{selection?.title}</h2>
           <small>
             n={selection?.events.length ?? 0} ·{" "}
@@ -85,6 +100,11 @@ export function EvidenceDrawer({
         </button>
       </header>
       {a.error && <Notice>{a.error}</Notice>}
+      {feedback && (
+        <p className="notice" role="status">
+          {feedback}
+        </p>
+      )}
       <label>
         {w.t("إضافة الأدلة إلى اجتماع", "Add evidence to a meeting")}
         <select value={meeting} onChange={(e) => setMeeting(e.target.value)}>
@@ -152,7 +172,7 @@ export function EvidenceDrawer({
                 )}
               <div>
                 <b dir="ltr">{formatTime(n(event.timestamp_ms))}</b>
-                <span>{s(event.event_type)}</span>
+                <span>{analysisLabel(s(event.event_type), w.lang)}</span>
                 <small>
                   {team ? rowLabel(team) : "—"} ·{" "}
                   {actor

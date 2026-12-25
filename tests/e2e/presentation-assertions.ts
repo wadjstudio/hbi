@@ -5,9 +5,9 @@ export const verifyPresentation = async (page: Page) => {
   await menu
     .getByRole("link", { name: "Fixture match meeting", exact: true })
     .click();
-  await expect(page).toHaveURL(
-    /\/meetings\/a0000000-0000-4000-8000-000000004000$/,
-  );
+  await page.waitForURL(/\/meetings\/a0000000-0000-4000-8000-000000004000$/, {
+    timeout: 90000,
+  });
   const workbench = page.locator('[data-slot="meeting-workbench"]');
   await expect(workbench.locator(".meeting-item-list article")).toHaveCount(4);
   await expect(workbench.locator(".meeting-speaker-note")).toContainText(

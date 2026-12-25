@@ -27,14 +27,14 @@ it("imports source-bound samples and restores manual frame corrections after rem
   Object.defineProperty(file, "text", { value: async () => JSON.stringify(trackingFixture()) });
   fireEvent.change(await screen.findByLabelText("Import tracking sample or review"), { target: { files: [file] } });
   await screen.findByText(/Correct this frame only/);
-  expect(document.querySelector('[data-track-id="0:1"]')).not.toBeNull();
+  expect(Boolean(document.querySelector('[data-track-id="0:1"]'))).toBe(true);
   fireEvent.change(screen.getByLabelText("x1"), { target: { value: "0.15" } });
   fireEvent.click(screen.getByRole("button", { name: "Save frame correction" }));
   await waitFor(() => expect(document.querySelector('[data-track-id="0:1"]')?.getAttribute("data-manual")).toBe("true"));
   cleanup(); render(<Harness />);
   await waitFor(() => expect((screen.getByLabelText("x1") as HTMLInputElement).value).toBe("0.15"));
   fireEvent.click(screen.getByRole("button", { name: "Hide this proposal" }));
-  await waitFor(() => expect(document.querySelector('[data-track-id="0:1"]')).toBeNull());
+  await waitFor(() => expect(Boolean(document.querySelector('[data-track-id="0:1"]'))).toBe(false));
   fireEvent.click(screen.getByRole("button", { name: "Restore model proposal" }));
   await waitFor(() => expect(document.querySelector('[data-track-id="0:1"]')?.getAttribute("data-manual")).toBe("false"));
 });
@@ -47,7 +47,7 @@ it("shows no stale boxes on a lost-observation frame or outside the sample", asy
   await screen.findByText(/Outside sample interval/);
   expect(document.querySelector('[data-slot="tracking-overlay"]')).toBeNull();
   rerender(<Harness time={1000} />);
-  await waitFor(() => expect(document.querySelector('[data-track-id="0:1"]')).not.toBeNull());
+  await waitFor(() => expect(Boolean(document.querySelector('[data-track-id="0:1"]'))).toBe(true));
   rerender(<Harness time={1000} keyScope={reviewKey("another-coach", "org", "session", "video")} />);
   expect(document.querySelector('[data-slot="tracking-overlay"]')).toBeNull();
   await screen.findByText(/Import the source-bound local ByteTrack sample/);

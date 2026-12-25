@@ -104,3 +104,11 @@ export const substitutionInput = z
       row.out_player_id !== row.in_player_id,
     "Choose different incoming and outgoing players",
   );
+export const closePeriodInput = z.object({
+  operation_id: uuid,
+  organization_id: uuid,
+  analysis_session_id: uuid,
+  match_id: uuid,
+  period: z.number().int().min(1).max(4),
+  end_clock_ms: z.number().int().positive(),
+});

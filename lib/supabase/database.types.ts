@@ -31,6 +31,51 @@ export type Database = { public: { Tables: {
 {foreignKeyName:"analysis_sessions_video_id_fkey";columns:["video_id"];isOneToOne:false;referencedRelation:"videos";referencedColumns:["id"];},
 {foreignKeyName:"analysis_sessions_video_id_scope_fk";columns:["organization_id","video_id"];isOneToOne:false;referencedRelation:"videos";referencedColumns:["organization_id","id"];},
 ]; };
+"bench_marks": { Row: {
+"id": string;
+"organization_id": string;
+"match_id": string;
+"period": number;
+"clock_ms": number;
+"kind": string;
+"side": string;
+"created_at": string;
+"revision": number;
+"player_id": string | null;
+"goalkeeper_id": string | null;
+"shot_result": string | null;
+"shot_zone": "lw" | "left_half" | "center" | "right_half" | "rw" | "pivot_left" | "pivot_center" | "pivot_right" | "seven_meter" | "nine_meter_left" | "nine_meter_center" | "nine_meter_right" | "backcourt_left" | "backcourt_center" | "backcourt_right" | "unknown" | null;
+"event_id": string | null;
+"clip_id": string | null;
+"captured_at": string | null;
+"clock_known": boolean;
+}; Insert: {
+"id"?: string;
+"organization_id": string;
+"match_id": string;
+"period": number;
+"clock_ms": number;
+"kind": string;
+"side": string;
+"created_at"?: string;
+"revision"?: number;
+"player_id"?: string | null;
+"goalkeeper_id"?: string | null;
+"shot_result"?: string | null;
+"shot_zone"?: "lw" | "left_half" | "center" | "right_half" | "rw" | "pivot_left" | "pivot_center" | "pivot_right" | "seven_meter" | "nine_meter_left" | "nine_meter_center" | "nine_meter_right" | "backcourt_left" | "backcourt_center" | "backcourt_right" | "unknown" | null;
+"event_id"?: string | null;
+"clip_id"?: string | null;
+"captured_at"?: string | null;
+"clock_known"?: boolean;
+}; Update: Partial<Database["public"]["Tables"]["bench_marks"]["Insert"]>; Relationships: [
+{foreignKeyName:"bench_keeper_scope";columns:["organization_id","goalkeeper_id"];isOneToOne:false;referencedRelation:"players";referencedColumns:["organization_id","id"];},
+{foreignKeyName:"bench_marks_clip_id_fkey";columns:["clip_id"];isOneToOne:false;referencedRelation:"clips";referencedColumns:["id"];},
+{foreignKeyName:"bench_marks_event_id_fkey";columns:["event_id"];isOneToOne:false;referencedRelation:"events";referencedColumns:["id"];},
+{foreignKeyName:"bench_marks_goalkeeper_id_fkey";columns:["goalkeeper_id"];isOneToOne:false;referencedRelation:"players";referencedColumns:["id"];},
+{foreignKeyName:"bench_marks_organization_id_match_id_fkey";columns:["organization_id","match_id"];isOneToOne:false;referencedRelation:"matches";referencedColumns:["organization_id","id"];},
+{foreignKeyName:"bench_marks_player_id_fkey";columns:["player_id"];isOneToOne:false;referencedRelation:"players";referencedColumns:["id"];},
+{foreignKeyName:"bench_player_scope";columns:["organization_id","player_id"];isOneToOne:false;referencedRelation:"players";referencedColumns:["organization_id","id"];},
+]; };
 "clip_events": { Row: {
 "clip_id": string;
 "event_id": string;
@@ -97,6 +142,32 @@ export type Database = { public: { Tables: {
 {foreignKeyName:"competitions_organization_id_fkey";columns:["organization_id"];isOneToOne:false;referencedRelation:"organizations";referencedColumns:["id"];},
 {foreignKeyName:"competitions_season_id_fkey";columns:["season_id"];isOneToOne:false;referencedRelation:"seasons";referencedColumns:["id"];},
 {foreignKeyName:"competitions_season_id_scope_fk";columns:["organization_id","season_id"];isOneToOne:false;referencedRelation:"seasons";referencedColumns:["organization_id","id"];},
+]; };
+"development_goals": { Row: {
+"id": string;
+"organization_id": string;
+"team_id": string;
+"title": string;
+"player_id": string | null;
+"clip_id": string | null;
+"review_clip_id": string | null;
+"status": string;
+"revision": number;
+}; Insert: {
+"id"?: string;
+"organization_id": string;
+"team_id": string;
+"title": string;
+"player_id"?: string | null;
+"clip_id"?: string | null;
+"review_clip_id"?: string | null;
+"status"?: string;
+"revision"?: number;
+}; Update: Partial<Database["public"]["Tables"]["development_goals"]["Insert"]>; Relationships: [
+{foreignKeyName:"development_goals_organization_id_clip_id_fkey";columns:["organization_id","clip_id"];isOneToOne:false;referencedRelation:"clips";referencedColumns:["organization_id","id"];},
+{foreignKeyName:"development_goals_organization_id_player_id_fkey";columns:["organization_id","player_id"];isOneToOne:false;referencedRelation:"players";referencedColumns:["organization_id","id"];},
+{foreignKeyName:"development_goals_organization_id_review_clip_id_fkey";columns:["organization_id","review_clip_id"];isOneToOne:false;referencedRelation:"clips";referencedColumns:["organization_id","id"];},
+{foreignKeyName:"development_goals_organization_id_team_id_fkey";columns:["organization_id","team_id"];isOneToOne:false;referencedRelation:"teams";referencedColumns:["organization_id","id"];},
 ]; };
 "event_participants": { Row: {
 "event_id": string;
@@ -626,6 +697,71 @@ export type Database = { public: { Tables: {
 {foreignKeyName:"possessions_team_id_fkey";columns:["team_id"];isOneToOne:false;referencedRelation:"teams";referencedColumns:["id"];},
 {foreignKeyName:"possessions_team_id_scope_fk";columns:["organization_id","team_id"];isOneToOne:false;referencedRelation:"teams";referencedColumns:["organization_id","id"];},
 ]; };
+"practice_attendance": { Row: {
+"id": string;
+"organization_id": string;
+"session_id": string;
+"player_id": string;
+"availability": string;
+"attendance": string;
+"revision": number;
+}; Insert: {
+"id"?: string;
+"organization_id": string;
+"session_id": string;
+"player_id": string;
+"availability"?: string;
+"attendance"?: string;
+"revision"?: number;
+}; Update: Partial<Database["public"]["Tables"]["practice_attendance"]["Insert"]>; Relationships: [
+{foreignKeyName:"practice_attendance_organization_id_player_id_fkey";columns:["organization_id","player_id"];isOneToOne:false;referencedRelation:"players";referencedColumns:["organization_id","id"];},
+{foreignKeyName:"practice_attendance_organization_id_session_id_fkey";columns:["organization_id","session_id"];isOneToOne:false;referencedRelation:"practice_sessions";referencedColumns:["organization_id","id"];},
+]; };
+"practice_blocks": { Row: {
+"id": string;
+"organization_id": string;
+"session_id": string;
+"title": string;
+"minutes": number;
+"cue": string;
+"position": number;
+"clip_id": string | null;
+"tactic_id": string | null;
+"revision": number;
+}; Insert: {
+"id"?: string;
+"organization_id": string;
+"session_id": string;
+"title": string;
+"minutes": number;
+"cue"?: string;
+"position": number;
+"clip_id"?: string | null;
+"tactic_id"?: string | null;
+"revision"?: number;
+}; Update: Partial<Database["public"]["Tables"]["practice_blocks"]["Insert"]>; Relationships: [
+{foreignKeyName:"practice_blocks_organization_id_clip_id_fkey";columns:["organization_id","clip_id"];isOneToOne:false;referencedRelation:"clips";referencedColumns:["organization_id","id"];},
+{foreignKeyName:"practice_blocks_organization_id_session_id_fkey";columns:["organization_id","session_id"];isOneToOne:false;referencedRelation:"practice_sessions";referencedColumns:["organization_id","id"];},
+{foreignKeyName:"practice_blocks_organization_id_tactic_id_fkey";columns:["organization_id","tactic_id"];isOneToOne:false;referencedRelation:"tactic_documents";referencedColumns:["organization_id","id"];},
+]; };
+"practice_sessions": { Row: {
+"id": string;
+"organization_id": string;
+"team_id": string;
+"title": string;
+"starts_at": string;
+"revision": number;
+}; Insert: {
+"id"?: string;
+"organization_id": string;
+"team_id": string;
+"title": string;
+"starts_at": string;
+"revision"?: number;
+}; Update: Partial<Database["public"]["Tables"]["practice_sessions"]["Insert"]>; Relationships: [
+{foreignKeyName:"practice_sessions_organization_id_fkey";columns:["organization_id"];isOneToOne:false;referencedRelation:"organizations";referencedColumns:["id"];},
+{foreignKeyName:"practice_sessions_organization_id_team_id_fkey";columns:["organization_id","team_id"];isOneToOne:false;referencedRelation:"teams";referencedColumns:["organization_id","id"];},
+]; };
 "presentation_items": { Row: {
 "id": string;
 "organization_id": string;
@@ -805,6 +941,14 @@ export type Database = { public: { Tables: {
 {foreignKeyName:"shot_attempts_shooter_id_scope_fk";columns:["organization_id","shooter_id"];isOneToOne:false;referencedRelation:"players";referencedColumns:["organization_id","id"];},
 {foreignKeyName:"shot_attempts_shot_type_id_fkey";columns:["shot_type_id"];isOneToOne:false;referencedRelation:"tactical_terms";referencedColumns:["id"];},
 ]; };
+"storage_limits": { Row: {
+"singleton": boolean;
+"max_shared_bytes": number;
+}; Insert: {
+"singleton"?: boolean;
+"max_shared_bytes": number;
+}; Update: Partial<Database["public"]["Tables"]["storage_limits"]["Insert"]>; Relationships: [
+]; };
 "substitutions": { Row: {
 "id": string;
 "organization_id": string;
@@ -815,7 +959,7 @@ export type Database = { public: { Tables: {
 "in_player_id": string | null;
 "period": number;
 "clock_ms": number;
-"video_ms": number;
+"video_ms": number | null;
 "position": "GK" | "LW" | "LB" | "CB" | "RB" | "RW" | "P";
 "revision": number;
 }; Insert: {
@@ -828,7 +972,7 @@ export type Database = { public: { Tables: {
 "in_player_id"?: string | null;
 "period": number;
 "clock_ms": number;
-"video_ms": number;
+"video_ms"?: number | null;
 "position": "GK" | "LW" | "LB" | "CB" | "RB" | "RW" | "P";
 "revision"?: number;
 }; Update: Partial<Database["public"]["Tables"]["substitutions"]["Insert"]>; Relationships: [
@@ -1186,16 +1330,19 @@ export type Database = { public: { Tables: {
 "v_tactical_observations": {Row:{"organization_id":string | null;"possession_id":string | null;"match_id":string | null;"analysis_session_id":string | null;"term_id":string | null;"category":string | null;"code":string | null;"label_ar":string | null;"label_en":string | null;"observed_team_id":string | null;};Relationships:[];};
 }; Functions: {
 "apply_workspace_change":{Args:{"p_table":string;"p_row":Json;"p_expected_revision":number;"p_operation_id":string;"p_delete"?:boolean;};Returns:Json;};
+"close_period_intervals":{Args:{"p_row":Json;};Returns:Json;};
+"complete_video_upload":{Args:{"p_video":string;};Returns:undefined;};
 "create_organization":{Args:{"p_name":string;"p_slug":string;"p_country_code"?:string;};Returns:string;};
 "get_defense_system_distribution":{Args:{"p_team_id":string;"p_match_ids"?:(string)[];};Returns:{"defense_system":"unknown" | "six_zero" | "five_one" | "three_two_one" | "four_two" | "three_three" | "man_to_man" | "mixed" | "custom";"possessions":number;"share":number;}[];};
 "get_tactical_distribution":{Args:{"p_team_id":string;"p_match_ids"?:(string)[];};Returns:{"term_id":string;"category":string;"code":string;"label_ar":string;"label_en":string;"possessions":number;"tagged_possessions":number;"share":number;}[];};
 "get_team_attack_summary":{Args:{"p_team_id":string;"p_match_ids"?:(string)[];};Returns:Json;};
 "has_org_role":{Args:{"org_id":string;"allowed":("owner" | "technical_director" | "head_coach" | "assistant_coach" | "analyst" | "viewer")[];};Returns:boolean;};
 "is_org_member":{Args:{"org_id":string;};Returns:boolean;};
-"complete_video_upload":{Args:{"p_video":string;};Returns:undefined;};
+"r2_org_usage_bytes":{Args:{"p_org":string;};Returns:number;};
+"r2_shared_quota_bytes":{Args:Record<string,never>;Returns:number;};
 "record_substitution":{Args:{"p_row":Json;};Returns:Json;};
+"release_video_upload":{Args:{"p_video":string;};Returns:undefined;};
 "reorder_items":{Args:{"p_table":string;"p_parent":string;"p_ids":(string)[];};Returns:undefined;};
-"r2_shared_quota_bytes":{Args:Record<PropertyKey, never>;Returns:number;};
 "reserve_video_upload":{Args:{"p_video":string;};Returns:undefined;};
 "set_primary_analysis":{Args:{"p_session":string;};Returns:undefined;};
 }; Enums: {

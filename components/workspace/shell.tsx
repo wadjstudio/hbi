@@ -6,8 +6,10 @@ import { BrandLockup, BrandMark } from "@/components/brand/brand-lockup";
 import { IdentityImage } from "@/components/brand/identity-image";
 import { useWorkspace } from "./provider";
 import { Panel, Notice, useAction, rowLabel } from "./controls";
+import { WorkspaceSkeleton } from "./skeleton";
 import {
-  LayoutDashboard,
+  House,
+  Dumbbell,
   CalendarDays,
   Target,
   Users,
@@ -20,15 +22,16 @@ import {
   Settings,
   Menu,
   X,
-  Bell,
+  CloudUpload,
   ChevronDown,
   Database,
 } from "lucide-react";
 const navigation = [
-  ["نظرة عامة", "Overview", "/overview"],
+  ["اليوم", "Today", "/overview"],
   ["المباريات", "Matches", "/matches"],
-  ["الخصوم", "Opponents", "/opponents"],
   ["الفريق", "Team", "/team"],
+  ["التدريب", "Training", "/training"],
+  ["الخصوم", "Opponents", "/opponents"],
   ["اللاعبون", "Players", "/players"],
   ["معمل الفيديو", "Video Lab", "/video-lab"],
   ["التكتيكات", "Tactics", "/tactics"],
@@ -39,10 +42,11 @@ const navigation = [
   ["الإعدادات", "Settings", "/settings"],
 ] as const;
 const navigationIcons = [
-  LayoutDashboard,
+  House,
   CalendarDays,
-  Target,
   Users,
+  Dumbbell,
+  Target,
   CircleUser,
   Film,
   Crosshair,
@@ -57,6 +61,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
     path = usePathname(),
     a = useAction();
   const [sync, setSync] = useState(false),
+    [clearLocalOnLogout, setClearLocalOnLogout] = useState(false),
     [name, setName] = useState(""),
     [slug, setSlug] = useState("");
   const drawer = useRef<HTMLDialogElement>(null);
@@ -87,12 +92,12 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
   const nav = (mobile = false) => (
     <nav aria-label={w.t("التنقل الرئيسي", "Main navigation")}>
       {navigation.map(([ar, en, href], index) => {
-        const Icon = navigationIcons[index] ?? LayoutDashboard;
+        const Icon = navigationIcons[index] ?? House;
         const active = path.startsWith(href);
         return (
           <Link
             className={active ? "active" : ""}
-            data-secondary={index >= 8 ? "true" : undefined}
+            data-secondary={index >= 4 ? "true" : undefined}
             aria-current={active ? "page" : undefined}
             aria-label={w.t(ar, en)}
             title={w.t(ar, en)}
@@ -111,39 +116,44 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
   );
   return (
     <div className="workspace-shell hbi-shell sesen-shell">
+      <a className="workspace-skip-link" href="#main-content">
+        {w.t("انتقل إلى المحتوى", "Skip to content")}
+      </a>
       <aside className="sidebar">
         <Link
           href="/overview"
           className="brand"
-          aria-label="SESEN — Sports Intelligence"
+          aria-label="SESEN — Handball Intelligence"
         >
-          <BrandLockup />
+          <BrandLockup handball />
           <span className="compact-brand">
             <BrandMark size={36} />
           </span>
         </Link>
         {nav()}
         <p className="motto">
-          {w.t("حلّل · افهم · استعد", "ANALYZE · UNDERSTAND · PREPARE")}
-          <br />
-          <b>WIN</b>
+          <span>{w.t("حلّل", "ANALYZE")}</span>
+          <span>{w.t("افهم", "UNDERSTAND")}</span>
+          <span>{w.t("استعد", "PREPARE")}</span>
+          <b>{w.t("انتصر", "WIN")}</b>
         </p>
       </aside>
       <div className="workspace-body">
         <header className="topbar">
           <button
+            type="button"
             className="mobile-menu-button"
             aria-label={w.t("فتح القائمة", "Open navigation")}
             onClick={() => drawer.current?.showModal()}
           >
-            <Menu size={22} />
+            <Menu size={22} aria-hidden="true" />
           </button>
           <Link
             className="mobile-brand header-brand"
             href="/overview"
-            aria-label="SESEN — Sports Intelligence"
+            aria-label="SESEN — Handball Intelligence"
           >
-            <BrandLockup />
+            <BrandLockup handball />
           </Link>
           <div id="match-header-slot" className="match-header-slot">
             <span className="workspace-breadcrumb">
@@ -153,15 +163,16 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
           <div className="workspace-utilities">
             <span className="status workspace-save-status" role="status">
               {w.online ? w.t("متصل", "Online") : w.t("دون اتصال", "Offline")} ·{" "}
-              {w.pending.length} {w.t("بانتظار الحفظ", "pending")}
+              {w.pending.length} {w.t("بانتظار المزامنة", "pending")}
             </span>
             <button
+              type="button"
               aria-label={w.t("المزامنة والنسخ", "Sync & backup")}
               title={w.t("المزامنة والنسخ", "Sync & backup")}
               aria-expanded={sync}
               onClick={() => setSync(!sync)}
             >
-              <Bell size={19} aria-hidden="true" />
+              <CloudUpload size={19} aria-hidden="true" />
               {w.pending.length > 0 && (
                 <i className="sync-badge" aria-hidden="true">
                   {w.pending.length}
@@ -169,6 +180,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
               )}
             </button>
             <button
+              type="button"
               className="language-button"
               onClick={() => w.setLang(w.lang === "ar" ? "en" : "ar")}
             >
@@ -182,10 +194,6 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
                   e.currentTarget.open = false;
                   e.currentTarget.querySelector("summary")?.focus();
                 }
-              }}
-              onBlur={(e) => {
-                if (!e.currentTarget.contains(e.relatedTarget))
-                  e.currentTarget.open = false;
               }}
             >
               <summary
@@ -223,7 +231,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
                 <label>
                   {w.t("المؤسسة", "Organization")}
                   <select
-                    aria-label="Organization"
+                    aria-label={w.t("المؤسسة", "Organization")}
                     value={w.org}
                     onChange={(e) => w.selectOrg(e.target.value)}
                   >
@@ -245,7 +253,45 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
                 >
                   {w.t("إعدادات مساحة العمل", "Workspace settings")}
                 </Link>
-                <button onClick={() => void w.logout()}>
+                {w.pending.length > 0 && (
+                  <p className="account-pending-warning" role="alert">
+                    {w.t(
+                      `يوجد ${w.pending.length} تعديلًا غير متزامن محليًا.`,
+                      `${w.pending.length} unsynced local changes remain.`,
+                    )}
+                  </p>
+                )}
+                <label className="account-clear-local">
+                  <input
+                    type="checkbox"
+                    checked={clearLocalOnLogout}
+                    onChange={(e) => setClearLocalOnLogout(e.target.checked)}
+                  />
+                  <span>
+                    {w.t(
+                      "مسح بيانات الجهاز (جهاز مشترك)",
+                      "Clear device data (shared device)",
+                    )}
+                  </span>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (
+                      clearLocalOnLogout &&
+                      w.pending.length > 0 &&
+                      !window.confirm(
+                        w.t(
+                          `سيتم حذف ${w.pending.length} تعديلًا غير متزامن نهائيًا. هل تريد المتابعة؟`,
+                          `${w.pending.length} unsynced changes will be permanently deleted. Continue?`,
+                        ),
+                      )
+                    ) {
+                      return;
+                    }
+                    void w.logout({ clearLocal: clearLocalOnLogout });
+                  }}
+                >
                   {w.t("خروج", "Sign out")}
                 </button>
               </div>
@@ -256,19 +302,23 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
           ref={drawer}
           className="mobile-navigation"
           aria-label={w.t("التنقل الرئيسي", "Main navigation")}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) e.currentTarget.close();
+          }}
         >
           <header>
-            <BrandLockup />
+            <BrandLockup handball />
             <button
+              type="button"
               aria-label={w.t("إغلاق القائمة", "Close navigation")}
               onClick={() => drawer.current?.close()}
             >
-              <X size={22} />
+              <X size={22} aria-hidden="true" />
             </button>
           </header>
           {nav(true)}
         </dialog>
-        <main>
+        <main id="main-content" tabIndex={-1} aria-busy={!w.ready}>
           {(w.error || a.error) && <Notice>{w.error || a.error}</Notice>}
           {sync && (
             <Panel title={w.t("الحفظ والمزامنة", "Save & sync")}>
@@ -292,7 +342,8 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
                     type="file"
                     accept="application/json"
                     onChange={(e) => {
-                      const f = e.target.files?.[0];
+                      const f = e.currentTarget.files?.[0];
+                      e.currentTarget.value = "";
                       if (f) void a.run(() => w.restore(f));
                     }}
                   />
@@ -347,7 +398,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
               ))}
             </Panel>
           )}
-          {!w.org ? (
+          {!w.ready ? (<WorkspaceSkeleton label={w.t("تحميل مساحة العمل…", "Loading workspace…")} />) : !w.org ? (
             <Panel title={w.t("إنشاء المؤسسة", "Create organization")}>
               <form
                 className="editor"
@@ -376,12 +427,26 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
                 <button className="primary">{w.t("إنشاء", "Create")}</button>
               </form>
             </Panel>
-          ) : !w.ready ? (
-            <Notice>{w.t("تحميل مساحة العمل…", "Loading workspace…")}</Notice>
           ) : (
             children
           )}
         </main>
+        {w.syncNotice && (
+          <div className="sesen-sync-toast" role="status" aria-live="polite">
+            <span>{w.syncNotice}</span>
+            <button
+              type="button"
+              aria-label={w.t("إغلاق الإشعار", "Dismiss notice")}
+              onClick={w.dismissSyncNotice}
+            >
+              <X size={15} aria-hidden="true" />
+            </button>
+          </div>
+        )}
+        {w.org && w.ready && !path.endsWith("/bench") && <nav className="coach-bottom-nav" aria-label={w.t("اختصارات المدرب","Coach shortcuts")}>
+          {navigation.slice(0,4).map(([ar,en,href],i)=>{const Icon=navigationIcons[i]!;const active=path.startsWith(href);return <Link href={href} key={href} aria-current={active?"page":undefined}><Icon size={21} aria-hidden="true"/><span>{w.t(ar,en)}</span></Link>;})}
+          <button type="button" onClick={()=>drawer.current?.showModal()}><Menu size={21} aria-hidden="true"/><span>{w.t("المزيد","More")}</span></button>
+        </nav>}
       </div>
     </div>
   );

@@ -1,10 +1,15 @@
 """Synthetic behaviour checks, not a real-match accuracy benchmark."""
 import copy
+import hashlib
+import json
+from pathlib import Path
+import tempfile
 import unittest
+from unittest.mock import patch
 import numpy as np
 from PIL import Image
 from prepare_tactical_sequence import (CameraPreparation, colour_observation, project,
-    validate_seeds, validate_tracking)
+    validate_seeds, validate_tracking, prepare)
 
 
 def report():
@@ -21,6 +26,27 @@ def seed():
 
 
 class PreparationTests(unittest.TestCase):
+    def test_optional_court_profile_never_creates_metric_points_or_events(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder); video = root/'source.mp4'; video.write_bytes(b'controlled decoder fixture')
+            data = report()
+            data['source'].update(sha256=hashlib.sha256(video.read_bytes()).hexdigest(),
+                size_bytes=video.stat().st_size,width=960,height=540)
+            tracking = root/'tracking.json'; tracking.write_text(json.dumps(data),encoding='utf8')
+            def decode(command, **kwargs):
+                if '-show_streams' in command:
+                    return type('Probe',(),{'stdout':json.dumps({'streams':[{'codec_type':'video','width':960,'height':540}],
+                        'format':{'duration':'60'}})})()
+                for i in range(3):Image.new('RGB',(960,540),'blue').save(root/'prepared'/f'frame-{i:04d}.jpg')
+            with patch('prepare_tactical_sequence.subprocess.run',side_effect=decode):
+                result = prepare(tracking,video,root/'prepared',court_profile=True)
+            self.assertEqual(result['confirmed_events'],[])
+            for frame in result['frames']:
+                self.assertIn('court_candidate',frame)
+                self.assertFalse(frame['court_candidate']['metric_calibration'])
+                self.assertEqual(frame['calibration']['state'],'unavailable')
+                self.assertTrue(all(p['court_point'] is None for p in frame['persons']))
+
     def test_rejects_wrong_time_grid_duplicates_and_unbounded_samples(self):
         good = report(); validate_tracking(good)
         for kind in ('time', 'id', 'duration', 'hash'):

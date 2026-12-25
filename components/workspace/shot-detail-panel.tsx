@@ -65,12 +65,21 @@ export function ShotDetailPanel({
         <label>{w.t("موضع التصويب التالي", "Next shot location")}</label>
         <div
           className="goal-picker"
+          role="button"
+          tabIndex={0}
+          aria-label={w.t("اضغط موضع الكرة في المرمى", "Click shot placement in goal")}
           onClick={(e) => {
             const r = e.currentTarget.getBoundingClientRect();
             onGoalPoint({
               x: (e.clientX - r.left) / r.width,
               y: 1 - (e.clientY - r.top) / r.height,
             });
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              onGoalPoint(goalPoint ?? { x: 0.5, y: 0.5 });
+            }
           }}
         >
           {w.t("اضغط موضع الكرة في المرمى", "Click shot placement in goal")}{" "}
@@ -80,12 +89,21 @@ export function ShotDetailPanel({
         </div>
         <div
           className="location-picker"
+          role="button"
+          tabIndex={0}
+          aria-label={w.t("اضغط لتحديد الإحداثيات", "Click to place coordinates")}
           onClick={(e) => {
             const r = e.currentTarget.getBoundingClientRect();
             onCourt({
               x: (e.clientX - r.left) / r.width,
               y: (e.clientY - r.top) / r.height,
             });
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              onCourt(court ?? { x: 0.5, y: 0.5 });
+            }
           }}
         >
           {court

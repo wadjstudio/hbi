@@ -38,6 +38,14 @@ body {
 .session-rail .threat-profile svg {
   height: 108px;
 }
+@media (min-width: 1440px) {
+  .session-rail .threat-profile svg {
+    height: 140px;
+  }
+  .session-rail .threat-profile svg text {
+    font-size: 18px;
+  }
+}
 .threat-profile svg text {
   font-family: inherit;
   font-size: 22px;

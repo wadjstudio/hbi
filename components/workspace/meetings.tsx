@@ -272,20 +272,19 @@ export function Presentation({ id }: { id: string }) {
         )
       )
         return;
-      if (e.key === "ArrowRight") {
+      if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
         e.preventDefault();
-        setIndex((i) => Math.min(Math.max(0, items.length - 1), i + 1));
-      }
-      if (e.key === "ArrowLeft") {
-        e.preventDefault();
+        const isNext = w.lang === "ar" ? e.key === "ArrowLeft" : e.key === "ArrowRight";
         setIndex((i) =>
-          Math.max(0, Math.min(i, Math.max(0, items.length - 1)) - 1),
+          isNext
+            ? Math.min(Math.max(0, items.length - 1), i + 1)
+            : Math.max(0, Math.min(i, Math.max(0, items.length - 1)) - 1),
         );
       }
     };
     window.addEventListener("keydown", handle);
     return () => window.removeEventListener("keydown", handle);
-  }, [presenting, items.length, exit]);
+  }, [presenting, items.length, exit, w.lang]);
   async function add() {
     await w.save("presentation_items", {
       presentation_id: id,
@@ -509,13 +508,46 @@ export function Presentation({ id }: { id: string }) {
                       ↑
                     </button>
                     <button
+                      aria-label={`${w.t("تحريك لأسفل", "Move down")} ${i + 1}`}
+                      disabled={i === items.length - 1 || !writable}
+                      onClick={() =>
+                        void a.run(async () => {
+                          await w.flush();
+                          const ids = items.map((r) => r.id);
+                          [ids[i], ids[i + 1]] = [ids[i + 1]!, ids[i]!];
+                          const { createClient } =
+                            await import("@/lib/supabase/client");
+                          const { error } = await createClient().rpc(
+                            "reorder_items",
+                            {
+                              p_table: "presentation_items",
+                              p_parent: id,
+                              p_ids: ids,
+                            },
+                          );
+                          if (error) throw new Error(error.message);
+                          await w.reload();
+                        })
+                      }
+                    >
+                      ↓
+                    </button>
+                    <button
                       aria-label={`${w.t("حذف العنصر", "Remove item")} ${i + 1}`}
                       disabled={!writable}
-                      onClick={() =>
-                        void a.run(() =>
-                          w.save("presentation_items", item, true),
+                      onClick={() => {
+                        if (
+                          window.confirm(
+                            w.t(
+                              "حذف هذا العنصر من الاجتماع؟",
+                              "Remove this item from the meeting?",
+                            ),
+                          )
                         )
-                      }
+                          void a.run(() =>
+                            w.save("presentation_items", item, true),
+                          );
+                      }}
                     >
                       <Trash2 size={15} aria-hidden="true" />
                     </button>
@@ -759,13 +791,46 @@ export function Playlists({ id }: { id?: string }) {
                 ↑
               </button>
               <button
-                aria-label={`${w.t("حذف العنصر", "Remove item")} ${i + 1}`}
-                disabled={!canWrite(w.role, "playlist_items") || a.busy}
+                aria-label={`${w.t("تحريك لأسفل", "Move down")} ${i + 1}`}
+                disabled={
+                  i === items.length - 1 ||
+                  !canWrite(w.role, "playlist_items") ||
+                  a.busy
+                }
                 onClick={() =>
-                  void a.run(() => w.save("playlist_items", item, true))
+                  void a.run(async () => {
+                    await w.flush();
+                    const ids = items.map((r) => r.id);
+                    [ids[i], ids[i + 1]] = [ids[i + 1]!, ids[i]!];
+                    const { createClient } =
+                      await import("@/lib/supabase/client");
+                    const { error } = await createClient().rpc(
+                      "reorder_items",
+                      { p_table: "playlist_items", p_parent: pid, p_ids: ids },
+                    );
+                    if (error) throw new Error(error.message);
+                    await w.reload();
+                  })
                 }
               >
-                ×
+                ↓
+              </button>
+              <button
+                aria-label={`${w.t("حذف العنصر", "Remove item")} ${i + 1}`}
+                disabled={!canWrite(w.role, "playlist_items") || a.busy}
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      w.t(
+                        "حذف هذا المقطع من القائمة؟",
+                        "Remove this clip from the playlist?",
+                      ),
+                    )
+                  )
+                    void a.run(() => w.save("playlist_items", item, true));
+                }}
+              >
+                <Trash2 size={15} aria-hidden="true" />
               </button>
             </article>
           ))}

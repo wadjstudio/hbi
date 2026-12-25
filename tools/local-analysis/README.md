@@ -1,5 +1,27 @@
 # SESEN local analysis pilot
 
+## Native-resolution ball-model trial
+
+[HANDBALL_BALL_TRIAL.md](HANDBALL_BALL_TRIAL.md) describes the bounded, separately
+installed handball-specific detector experiment and paired generic baseline.
+Exact source PTS, image hashes and normalized original coordinates are preserved.
+Candidate boxes remain unreviewed and cannot create confirmed tactical events.
+
+## Verified temporal evidence
+
+[VERIFIED_SEQUENCE.md](VERIFIED_SEQUENCE.md) documents the decoded-source-PTS
+extractor, pinned detector/tracker analysis and standalone coach review. Images,
+overlays and exported manual notes bind to the same exact timestamps and hashes.
+This path does not upgrade older nominal sample grids or generate confirmed tactics.
+
+## Experimental sampled-video reasoning
+
+The source-bound hypothesis boundary in [VIDEO_REASONING.md](VIDEO_REASONING.md)
+accepts descriptions and review-only action suggestions from an optional visual
+model. It rejects invented evidence references and cannot create confirmed match
+events. This is experimental tooling, not an established automatic handball engine
+or a model executed automatically by the browser.
+
 ## Initial tactical-rule proposals
 
 Imported tracking now runs shared local rules for possible path crossings. Explicitly reviewed, frame-specific court/team/phase evidence enables provisional 6:0/5:1 shapes. Evidence seeking, scoped coach decisions and separate exports are implemented; canonical match events remain unchanged. The supplied real sample produced zero eligible proposals, with defensive preparation absent. See [TACTICAL_RULES.md](TACTICAL_RULES.md) for preparation contracts, exact-correction calibration, the no-overwrite batch command and remaining recognition gates.

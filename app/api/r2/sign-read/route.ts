@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
-import { r2, settings, assertR2Request } from "@/lib/r2/server";
+import { r2, settings, assertR2Request, r2ErrorResponse } from "@/lib/r2/server";
 import { GetObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 export async function POST(request: Request) {
@@ -16,11 +16,12 @@ export async function POST(request: Request) {
     } = await c.auth.getUser();
     if (!user)
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    const { data: video } = await c
+    const { data: video, error: videoError } = await c
       .from("videos")
       .select("id,organization_id,r2_object_key,status")
       .eq("id", video_id)
-      .single();
+      .maybeSingle();
+    if (videoError) throw videoError;
     // Sign only this video's own derived key, never an arbitrary stored one.
     const key = `${video?.organization_id}/${video?.id}/source`;
     if (!video || video.r2_object_key !== key || video.status !== "ready")
@@ -36,13 +37,10 @@ export async function POST(request: Request) {
           Bucket: config.bucket,
           Key: key,
         }),
-        { expiresIn: 120 },
+        { expiresIn: 7200 },
       ),
     });
   } catch (e) {
-    return NextResponse.json(
-      { error: e instanceof Error ? e.message : "Invalid request" },
-      { status: 400 },
-    );
+    return r2ErrorResponse(e);
   }
 }
