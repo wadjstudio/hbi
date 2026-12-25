@@ -65,6 +65,11 @@ export const QuickTagDock = ({
       className={`quick-tag-dock ${className ?? ""}`}
       data-slot="quick-tag-dock"
       aria-label={w.t("التسجيل السريع", "Quick tagging")}
+      // After a mouse click, release focus so Space plays the video instead of
+      // pressing the same tag again. Keyboard activation (detail 0) keeps it.
+      onClick={(e) => {
+        if (e.detail > 0) (e.target as Element).closest("button")?.blur();
+      }}
     >
       <header className="quick-tag-context">
         {context}

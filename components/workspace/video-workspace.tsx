@@ -10,6 +10,10 @@ import { CoachClips } from "./coach-clips";
 import { proposalClipId, reviewKey } from "@/features/analysis/local-results";
 import { useTrackingReview } from "@/features/analysis/use-tracking-review";
 import { useEventHistory } from "@/features/analysis/use-event-history";
+import {
+  taggingShortcut,
+  type TagButton,
+} from "@/features/analysis/tagging-shortcuts";
 import { useEventForm } from "@/features/analysis/use-event-form";
 import { useAnnotationDraft } from "@/features/analysis/use-annotation-draft";
 import { usePlayback } from "@/features/video/use-playback";
@@ -241,6 +245,9 @@ export function VideoWorkspace({
   const lineupWritable = Boolean(
     available && sid && !a.busy && canWrite(w.role, "on_court_intervals"),
   );
+  const canSave = Boolean(
+    sid && team && (available || editId) && canWrite(w.role, "events"),
+  );
   const historicalSample =
     intelligenceScope === "session"
       ? null
@@ -462,33 +469,30 @@ export function VideoWorkspace({
         )
       )
         return;
-      if (e.code === "Space") {
+      if (e.code === "Space") e.preventDefault();
+      const shortcut = taggingShortcut(e, {
+        canSave,
+        editing: Boolean(editId),
+        busy: a.busy,
+        buttons: (w.list("tagging_templates").find((r) => r.id === templateId)
+          ?.buttons ?? []) as TagButton[],
+      });
+      if (!shortcut) return;
+      if (shortcut.action === "play") void a.run(togglePlayback);
+      else if (shortcut.action === "back") seek(Math.max(0, time - 5000));
+      else if (shortcut.action === "forward")
+        seek(Math.min(duration, time + 5000));
+      else if (shortcut.action === "tag") {
+        const { button } = shortcut;
+        if (button) {
+          setPre(button.pre_seconds);
+          setPost(button.post_seconds);
+        }
+        void a.run(() => record(button?.event_type));
+      } else {
+        const { action } = shortcut;
         e.preventDefault();
-        void a.run(togglePlayback);
-      }
-      if (e.key === "ArrowLeft") seek(Math.max(0, time - 5000));
-      if (e.key === "ArrowRight") seek(Math.min(duration, time + 5000));
-      const quick = (
-        (w.list("tagging_templates").find((r) => r.id === templateId)
-          ?.buttons ?? []) as {
-          key: string;
-          event_type: string;
-          pre_seconds: number;
-          post_seconds: number;
-        }[]
-      ).find((b) => b.key && b.key === e.key.toLowerCase());
-      if (quick && !e.ctrlKey) {
-        setPre(quick.pre_seconds);
-        setPost(quick.post_seconds);
-        void a.run(() => record(quick.event_type));
-      } else if (e.key.toLowerCase() === "t" && !e.ctrlKey) void a.run(record);
-      if (e.ctrlKey && e.key === "z") {
-        e.preventDefault();
-        void a.run(() => eventHistory.step("undo"));
-      }
-      if (e.ctrlKey && e.key === "y") {
-        e.preventDefault();
-        void a.run(() => eventHistory.step("redo"));
+        void a.run(() => eventHistory.step(action));
       }
     };
   });
@@ -701,6 +705,9 @@ export function VideoWorkspace({
               setSelectedId("");
               setPlaybackError("");
               setMatch(id);
+              setTeam("");
+              setActor("");
+              setKeeper("");
               setSession("");
               setVideo("");
               setUrl("");
@@ -941,13 +948,7 @@ export function VideoWorkspace({
               }
               phase={phase}
               onPhase={setPhase}
-              available={Boolean(
-                sid &&
-                team &&
-                available &&
-                !editId &&
-                canWrite(w.role, "events"),
-              )}
+              available={canSave && !editId}
               busy={a.busy}
               openPossession={Boolean(open)}
               undoAvailable={eventHistory.counts.undo > 0}
