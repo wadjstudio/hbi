@@ -270,6 +270,17 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
         </dialog>
         <main>
           {(w.error || a.error) && <Notice>{w.error || a.error}</Notice>}
+          {!sync && w.pending.some((op) => op.error) && (
+            <Notice>
+              {w.t(
+                "المزامنة متوقفة: تعديل يحتاج مراجعتك، وما بعده محفوظ على هذا الجهاز فقط.",
+                "Sync is stopped: a change needs your review. Later changes are saved on this device only.",
+              )}{" "}
+              <button onClick={() => setSync(true)}>
+                {w.t("مراجعة", "Review")}
+              </button>
+            </Notice>
+          )}
           {sync && (
             <Panel title={w.t("الحفظ والمزامنة", "Save & sync")}>
               <p>
