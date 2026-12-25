@@ -68,3 +68,12 @@ it("disables recording without a writable linked source while retaining access t
   );
   expect(c.onEditor).toHaveBeenCalledOnce();
 });
+it("releases focus after a mouse click but keeps it for keyboard users", () => {
+  setup();
+  const goal = screen.getByRole("button", { name: "Goal" });
+  goal.focus();
+  fireEvent.click(goal, { detail: 0 });
+  expect(document.activeElement).toBe(goal);
+  fireEvent.click(goal, { detail: 1 });
+  expect(document.activeElement).toBe(document.body);
+});
