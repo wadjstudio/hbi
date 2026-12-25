@@ -26,8 +26,14 @@ test.describe("Captain Board & Entry Surfaces", () => {
   });
 
   test("captain-board loads 2D Konva canvas and toggles lazy 3D Arena without JS errors", async ({ page }) => {
+    test.setTimeout(240000);
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
+    await page.goto("/login");
+    await page.getByLabel("Email").fill("coach@example.test");
+    await page.getByLabel("Password").fill("test-password");
+    await page.getByRole("button", { name: "Enter SESEN" }).click();
+    await page.waitForURL(/\/overview$/, { timeout: 120000 });
     await page.goto("/captain-board");
     await expect(page.locator(".konvajs-content canvas").first()).toBeVisible();
     await page.getByRole("button", { name: "5:1 vs 3:3" }).or(page.getByRole("button", { name: "5:1 ضد 3:3" })).click();
