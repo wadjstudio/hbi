@@ -82,7 +82,11 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     [pending, setPending] = useState<Operation[]>([]),
     [source, setSource] = useState("");
   const client = useRef<ReturnType<typeof createClient> | null>(null),
-    busy = useRef(false),
+    // Sync passes and full reloads never overlap: a pass waits for reloads
+    // that already started, and callers of flush() share one follow-up pass.
+    running = useRef<Promise<void> | null>(null),
+    followUp = useRef<Promise<void> | null>(null),
+    reloads = useRef<Promise<unknown>>(Promise.resolve()),
     refreshNeeded = useRef(false),
     transientError = useRef(""),
     retries = useRef(new Map<string, number>()),
@@ -113,7 +117,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       );
     }
   }, [scope]);
-  const reload = useCallback(async () => {
+  const pullServer = useCallback(async () => {
     const c = client.current;
     if (!c || !scope) return;
     try {
@@ -184,10 +188,21 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       if (identity.current === scope) setReady(true);
     }
   }, [scope, org, readLocal]);
-  const flush = useCallback(async () => {
+  const reload = useCallback(() => {
+    const run = pullServer();
+    reloads.current = Promise.all([reloads.current, run]);
+    return run;
+  }, [pullServer]);
+  const pushPending = useCallback(async () => {
     const c = client.current;
-    if (!c || !scope || busy.current || !navigator.onLine) return;
-    busy.current = true;
+    if (!c || !scope || !navigator.onLine) return;
+    // An operation synced between a reload's fetch and its merge would be
+    // overwritten by the older server copy, so let reloads finish first.
+    let seen: Promise<unknown>;
+    do {
+      seen = reloads.current;
+      await seen;
+    } while (seen !== reloads.current);
     try {
       const ops = await localDB.operations
         .where("scope")
@@ -261,10 +276,21 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      busy.current = false;
     }
   }, [scope, readLocal, reload]);
+  // Resolves once everything queued before the call has been attempted.
+  const flush = useCallback(() => {
+    const start = (): Promise<void> =>
+      running.current?.then(start) ??
+      (running.current = pushPending().finally(() => {
+        running.current = null;
+      }));
+    if (!running.current) return start();
+    return (followUp.current ??= running.current.then(() => {
+      followUp.current = null;
+      return start();
+    }));
+  }, [pushPending]);
   useEffect(() => {
     client.current = createClient();
     const savedLanguage =
@@ -534,7 +560,9 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       await localDB.operations.add({
         ...op,
         id: crypto.randomUUID(),
-        queuedAt: Date.now(),
+        // Records queued after a failed insert may depend on it, so it keeps
+        // its place; an update may refer to records queued after it.
+        queuedAt: expected ? Date.now() : op.queuedAt,
         row,
         expected,
         error: undefined,
