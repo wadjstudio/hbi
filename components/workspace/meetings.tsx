@@ -689,7 +689,11 @@ export function Playlists({ id }: { id?: string }) {
             label={w.t("القائمة", "Playlist")}
             rows={w.list("playlists")}
             value={pid}
-            onChange={setPlaylist}
+            onChange={(next) =>
+              id
+                ? router.push(next ? `/playlists/${next}` : "/playlists")
+                : setPlaylist(next)
+            }
           />
           <SelectRow
             label={w.t("المقطع", "Clip")}
