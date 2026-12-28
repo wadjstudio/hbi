@@ -90,7 +90,11 @@ export function WorkspaceProvider({ children, offlineBench }: {
     [pending, setPending] = useState<Operation[]>([]),
     [source, setSource] = useState("");
   const client = useRef<ReturnType<typeof createClient> | null>(null),
-    busy = useRef(false),
+    // Sync passes and full reloads never overlap: a pass waits for reloads
+    // that already started, and callers of flush() share one follow-up pass.
+    running = useRef<Promise<void> | null>(null),
+    followUp = useRef<Promise<void> | null>(null),
+    reloads = useRef<Promise<unknown>>(Promise.resolve()),
     refreshNeeded = useRef(false),
     transientError = useRef(""),
     syncNoticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null),
@@ -123,7 +127,7 @@ export function WorkspaceProvider({ children, offlineBench }: {
     }
   }, [scope]);
   const offlineSessionNeedsVerification = useRef(false);
-  const reload = useCallback(async () => {
+  const pullServer = useCallback(async () => {
     const c = client.current;
     if (!c || !scope) return;
     try {
@@ -242,35 +246,30 @@ export function WorkspaceProvider({ children, offlineBench }: {
   useEffect(() => () => {
     if (syncNoticeTimer.current) clearTimeout(syncNoticeTimer.current);
   }, []);
-  const flush = useCallback(async () => {
+  const reload = useCallback(() => {
+    const run = pullServer();
+    reloads.current = Promise.all([reloads.current, run]);
+    return run;
+  }, [pullServer]);
+  const pushPending = useCallback(async () => {
     const c = client.current;
-    if (!c || !scope || busy.current || !navigator.onLine || offlineSessionNeedsVerification.current) return;
-    busy.current = true;
+    if (!c || !scope || !navigator.onLine || offlineSessionNeedsVerification.current) return;
+    // An operation synced between a reload's fetch and its merge would be
+    // overwritten by the older server copy, so let reloads finish first.
+    let seen: Promise<unknown>;
+    do {
+      seen = reloads.current;
+      await seen;
+    } while (seen !== reloads.current);
     let synced = 0;
     try {
       const ops = await localDB.operations
         .where("scope")
         .equals(scope)
         .sortBy("queuedAt");
-      const blockedRows = new Set<string>();
-      const blockedEvents = new Set<string>();
-      const blockedPossessions = new Set<string>();
-      const blockOp = (op: Operation) => {
-        blockedRows.add(`${op.table}:${op.row.id}`);
-        if (op.table === "events") blockedEvents.add(op.row.id);
-        if (op.table === "possessions") blockedPossessions.add(op.row.id);
-      };
-      const isBlocked = (op: Operation) =>
-        blockedRows.has(`${op.table}:${op.row.id}`) ||
-        (op.row.event_id != null && blockedEvents.has(s(op.row.event_id))) ||
-        (op.row.possession_id != null &&
-          blockedPossessions.has(s(op.row.possession_id)));
       for (const op of ops) {
         if (identity.current !== scope) break;
-        if (op.error || isBlocked(op)) {
-          blockOp(op);
-          continue;
-        }
+        if (op.error) break;
         const {
           data,
           error: e,
@@ -295,8 +294,7 @@ export function WorkspaceProvider({ children, offlineBench }: {
             await localDB.operations.update(op.id, { error: e.message });
           }
           setError(e.message);
-          blockOp(op);
-          continue;
+          break;
         }
         retries.current.delete(op.id);
         if (transientError.current) {
@@ -310,8 +308,7 @@ export function WorkspaceProvider({ children, offlineBench }: {
             error: "conflict",
             conflict: reply.server as Row | null,
           });
-          blockOp(op);
-          continue;
+          break;
         }
         if (op.rpc || op.remove) refreshNeeded.current = true;
         synced += 1;
@@ -364,10 +361,21 @@ export function WorkspaceProvider({ children, offlineBench }: {
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      busy.current = false;
     }
   }, [scope, lang, readLocal, reload, showSyncNotice]);
+  // Resolves once everything queued before the call has been attempted.
+  const flush = useCallback(() => {
+    const start = (): Promise<void> =>
+      running.current?.then(start) ??
+      (running.current = pushPending().finally(() => {
+        running.current = null;
+      }));
+    if (!running.current) return start();
+    return (followUp.current ??= running.current.then(() => {
+      followUp.current = null;
+      return start();
+    }));
+  }, [pushPending]);
   const offlineBenchUser = offlineBench?.user;
   const offlineBenchOrg = offlineBench?.org;
   const offlineBenchMatch = offlineBench?.match;
@@ -784,7 +792,9 @@ export function WorkspaceProvider({ children, offlineBench }: {
           await localDB.operations.add({
             ...op,
             id: crypto.randomUUID(),
-            queuedAt: op.queuedAt,
+            // Records queued after a failed insert may depend on it, so it keeps
+            // its place; an update may refer to records queued after it.
+            queuedAt: expected ? Date.now() : op.queuedAt,
             row,
             expected,
             error: undefined,
