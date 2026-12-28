@@ -358,7 +358,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
               ))}
             </Panel>
           )}
-          {!w.org ? (
+          {!w.org && w.ready ? (
             <Panel title={w.t("إنشاء المؤسسة", "Create organization")}>
               <form
                 className="editor"
@@ -388,7 +388,9 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
               </form>
             </Panel>
           ) : !w.ready ? (
-            <Notice>{w.t("تحميل مساحة العمل…", "Loading workspace…")}</Notice>
+            !w.error && (
+              <Notice>{w.t("تحميل مساحة العمل…", "Loading workspace…")}</Notice>
+            )
           ) : (
             children
           )}
